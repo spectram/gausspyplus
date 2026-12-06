@@ -170,15 +170,17 @@ def test_spatial_fitting_phase_1():
     #  (was [2, 268, 4122.733, 540.444, 29]). Component counts and refitting_iteration are stable across
     #  platforms; the fit-error sums and per-spectrum refit_iteration counts flip slightly between BLAS
     #  implementations (e.g. macOS Accelerate vs Linux OpenBLAS) and get wider tolerances.
+    #  Regenerated 2026-12 (#9): quality-control refits now keep the neighbour bounds, which moves 5 of 100
+    #  spectra (was 4155.947, 552.67, 27 before that fix).
     assert sp.refitting_iteration == 2
     assert sum(filter(is_not_none, data_spatial_fitted_phase_1["N_components"])) == 267
     assert np.isclose(
-        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_1["fwhms_fit"]))), 4155.947, rtol=2e-2
+        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_1["fwhms_fit"]))), 4133.950, rtol=2e-2
     )
     assert np.isclose(
-        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_1["fwhms_fit_err"]))), 552.67, rtol=5e-2
+        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_1["fwhms_fit_err"]))), 548.72, rtol=5e-2
     )
-    assert abs(sum(data_spatial_fitted_phase_1["refit_iteration"]) - 27) <= 2
+    assert abs(sum(data_spatial_fitted_phase_1["refit_iteration"]) - 26) <= 2
 
 
 # @pytest.mark.skip(reason="Temporarily disabled to make tests run quicker")
@@ -206,15 +208,17 @@ def test_spatial_fitting_phase_2():
         data_spatial_fitted_phase_2 = pickle.load(pfile)
 
     #  Golden values regenerated 2026-07 on numpy 2.2/scipy 1.15/lmfit 1.3 (was [7, 268, 4130.290, 542.379, 1]).
-    assert sp.refitting_iteration == 6
+    #  Regenerated 2026-12 (#9): quality-control refits now keep the neighbour bounds, which moves 6 of 100
+    #  spectra (was [6, 267, 4155.947, 552.67, 0] before that fix).
+    assert sp.refitting_iteration == 8
     assert sum(filter(is_not_none, data_spatial_fitted_phase_2["N_components"])) == 267
     assert np.isclose(
-        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_2["fwhms_fit"]))), 4155.947, rtol=2e-2
+        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_2["fwhms_fit"]))), 4127.480, rtol=2e-2
     )
     assert np.isclose(
-        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_2["fwhms_fit_err"]))), 552.67, rtol=5e-2
+        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_2["fwhms_fit_err"]))), 550.41, rtol=5e-2
     )
-    assert sum(data_spatial_fitted_phase_2["refit_iteration"]) == 0
+    assert abs(sum(data_spatial_fitted_phase_2["refit_iteration"]) - 2) <= 2
 
 
 if __name__ == "__main__":

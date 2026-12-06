@@ -159,11 +159,13 @@ def test_spatial_fitting_phase_1():
     #  solver drift, so results differ from the original numpy 1.22/scipy 1.9 stack (was [1078.570, 135.076, 8]).
     #  The fit-error sums and per-spectrum refit_iteration counts flip slightly between BLAS implementations
     #  (e.g. macOS Accelerate vs Linux OpenBLAS) and get wider tolerances.
+    #  Regenerated 2026-12 (#9): quality-control refits now keep the neighbour bounds, which moves 3 of 25
+    #  spectra (was 1078.92, 147.27 before that fix).
     assert np.isclose(
-        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_1["fwhms_fit"]))), 1078.92, rtol=2e-2
+        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_1["fwhms_fit"]))), 1064.33, rtol=2e-2
     )
     assert np.isclose(
-        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_1["fwhms_fit_err"]))), 147.27, rtol=5e-2
+        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_1["fwhms_fit_err"]))), 145.24, rtol=5e-2
     )
     assert abs(sum(data_spatial_fitted_phase_1["refit_iteration"]) - 7) <= 2
 
@@ -192,11 +194,13 @@ def test_spatial_fitting_phase_2():
         data_spatial_fitted_phase_2 = pickle.load(pfile)
 
     #  Golden values regenerated 2026-07 on numpy 2.2/scipy 1.15/lmfit 1.3 (was [1078.570, 135.076, 0]).
+    #  Regenerated 2026-12 (#9): quality-control refits now keep the neighbour bounds, which moves 3 of 25
+    #  spectra (was 1078.92, 147.27 before that fix).
     assert np.isclose(
-        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_2["fwhms_fit"]))), 1078.92, rtol=2e-2
+        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_2["fwhms_fit"]))), 1064.33, rtol=2e-2
     )
     assert np.isclose(
-        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_2["fwhms_fit_err"]))), 147.27, rtol=5e-2
+        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_2["fwhms_fit_err"]))), 145.24, rtol=5e-2
     )
     assert sum(data_spatial_fitted_phase_2["refit_iteration"]) == 0
 
