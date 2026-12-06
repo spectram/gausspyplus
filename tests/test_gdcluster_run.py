@@ -184,3 +184,18 @@ def test_pixel_range_includes_empty_sightlines(tmp_path, capsys):
     assert load_output(sp)["N_components"][4] == 1
     #  Every pixel of a 3x3 map has fewer than min_comp = 6 neighbours except the centre (8).
     assert "8 spectra had fewer available neighbors than 'gdcluster_min_comp' = 6" in capsys.readouterr().out
+
+
+def test_output_records_fit_quality_before_phase_3(tmp_path):
+    #  The _sf-p3 pickle keeps each spectrum's AICc and rchi2 from the input file (#14, S8).
+    pixels = [(y, x) for y in range(3) for x in range(3)]
+    sp = make_run(tmp_path, (3, 3), {loc: [LINE] for loc in pixels})
+    with open(sp.path_to_decomp_file, "rb") as f:
+        before = pickle.load(f)
+
+    sp.spatial_fitting_gdcluster()
+
+    output = load_output(sp)
+    assert output["best_fit_aicc_pre_p3"] == before["best_fit_aicc"]
+    assert output["best_fit_rchi2_pre_p3"] == before["best_fit_rchi2"]
+    assert output["best_fit_aicc"] != before["best_fit_aicc"]  # the centre was refit

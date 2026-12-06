@@ -403,7 +403,9 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
 
         Writes results to a new ``<...>_sf-p3<suffix>.pickle`` file (never overwrites phase 1/2
         output) using the same decomposition dictionary keys phases 1/2 already write, so the
-        result is a normal decomposition pickle that ``Finalize`` can consume like any other.
+        result is a normal decomposition pickle that ``Finalize`` can consume like any other. Two
+        extra keys, 'best_fit_aicc_pre_p3' and 'best_fit_rchi2_pre_p3', hold each spectrum's values
+        from before phase 3, to find the spectra whose fit got statistically worse.
 
         How it is started: with ``refit_gdcluster = True`` (default False) phase 3 runs automatically at the end of
         ``spatial_fitting(continuity=True)`` (phase 2), on phase 2's output. An explicit call of this method runs
@@ -476,6 +478,12 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         indices_selected = np.array(self.decomposition["index_fit"])[mask_all]
         self.indices_refit = indices_selected
         self.locations_refit = np.take(np.array(self.location), self.indices_refit, axis=0)
+
+        #  Per-spectrum record of the fit quality before phase 3 (review S8): phase 3 always accepts its refit, so
+        #  this lets users find (and revert) the spectra whose AICc or rchi2 got worse. Values of the input file;
+        #  None for spectra without a fit.
+        self.decomposition["best_fit_aicc_pre_p3"] = list(self.decomposition["best_fit_aicc"])
+        self.decomposition["best_fit_rchi2_pre_p3"] = list(self.decomposition["best_fit_rchi2"])
 
         before_counts = self._flag_counts_for_reporting()
         say(
