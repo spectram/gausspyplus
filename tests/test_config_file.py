@@ -55,3 +55,28 @@ def test_spatial_fitting_backward_compatible_with_missing_phase_3_section(tmp_pa
     assert sp.mean_separation == 3.0  # picked up from '[spatial fitting]' as before
     assert sp.refit_gdcluster is False  # falls back to the dataclass default
     assert sp.gdcluster_min_comp == 6  # falls back to the dataclass default
+
+
+def test_phase_3_section_does_not_reapply_default_values(tmp_path):
+    """configparser copies '[DEFAULT]' into every section. Reading '[phase 3]' after '[spatial fitting]' must
+    not reset a '[DEFAULT]' value that '[spatial fitting]' overrode (#10)."""
+    from gausspyplus.spatial_fitting.spatial_fitting import SpatialFitting
+
+    ini_path = tmp_path / "gausspy+.ini"
+    ini_path.write_text(
+        "[DEFAULT]\n"
+        "use_ncpus = 4\n"
+        "snr = 5.0\n"
+        "\n"
+        "[spatial fitting]\n"
+        "use_ncpus = 1\n"
+        "\n"
+        "[phase 3]\n"
+        "gdcluster_min_comp = 9\n"
+    )
+
+    sp = SpatialFitting(config_file=str(ini_path))
+
+    assert sp.use_ncpus == 1  # '[spatial fitting]' override survives the '[phase 3]' read
+    assert sp.snr == 5.0  # '[DEFAULT]' values still apply where nothing overrides them
+    assert sp.gdcluster_min_comp == 9
