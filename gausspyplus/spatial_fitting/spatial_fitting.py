@@ -468,6 +468,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         #  so the outcome does not depend on 'use_ncpus' or on the order in which spectra are refit. Pass 1 refits
         #  every selected spectrum; each later pass refits only selected spectra with a neighbour (within the
         #  radius) whose fit changed in the pass before. The weak, wide prior is inserted in pass 1 only.
+        changed_indices: List[int] = []
         for iteration in range(self.gdcluster_max_iterations):
             self._gdcluster_pass = iteration + 1
             if iteration > 0:
