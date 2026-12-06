@@ -76,7 +76,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         config_file: Union[str, Path] = "",
     ):
         """Class implementing the two phases of spatially coherent refitting discussed in Riener+ 2019, plus the
-        opt-in phase 3 (GDCluster-style consensus refitting, Liu & Du 2025, arXiv:2509.16572)."""
+        opt-in phase 3 (GDCluster-style consensus refitting, Liu & Du 2025, ApJ 994, 76)."""
         self.path_to_pickle_file = path_to_pickle_file
         self.path_to_decomp_file = path_to_decomp_file
         self.dirpath_gpy = None
@@ -298,7 +298,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         phase_3.spatial_fitting_gdcluster()
 
     #
-    #  --- Phase 3: GDCluster-style consensus refitting (Liu & Du 2025, arXiv:2509.16572) ---
+    #  --- Phase 3: GDCluster-style consensus refitting (Liu & Du 2025, ApJ 994, 76) ---
     #
 
     def _check_settings_gdcluster(self) -> None:
@@ -411,7 +411,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         """Phase 3 of the spatially coherent refitting: GDCluster-style consensus refinement.
 
         Opt-in and complementary to phases 1/2 (``spatial_fitting``): implements the
-        fit-refinement method of Liu & Du 2025 (arXiv:2509.16572), Sect. 2.2. See
+        fit-refinement method of Liu & Du 2025 (ApJ 994, 76), Sect. 2.2. See
         ``gausspyplus/spatial_fitting/gdcluster.py`` for the full algorithm and every deviation
         from the paper. Unlike phases 1/2, every valid spectrum is refit unconditionally against
         its spatial neighbors' fitted components -- there is no flag/AICc accept-reject gate

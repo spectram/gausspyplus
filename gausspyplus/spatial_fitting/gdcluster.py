@@ -1,6 +1,7 @@
 """Phase 3 spatially coherent refitting: GDCluster-style consensus refinement.
 
-Implements the fit-refinement method of Liu & Du 2025 (GDCluster; arXiv:2509.16572), Sect. 2.2,
+Implements the fit-refinement method of Liu & Du 2025 (GDCluster; ApJ 994, 76,
+doi:10.3847/1538-4357/ae0b5f; preprint arXiv:2509.16572), Sect. 2.2,
 as an opt-in third phase of gausspyplus's spatially coherent refitting, complementary to phases
 1/2 (Riener+2019, implemented in ``spatial_fitting.py``). Phases 1/2 are flag-triggered:
 whole-solution swaps are only accepted if they improve AICc/quality flags. This phase is
@@ -16,7 +17,21 @@ Running it: set ``refit_gdcluster = True`` (default False) and phase 3 runs auto
 ``SpatialFitting.spatial_fitting_gdcluster()`` on any decomposition pickle; that runs whatever the switch says
 (with a warning if it is False).
 
-Deviations from the paper (verified against the arXiv PDF directly, not the abstract):
+The paper's hyperparameters and their GaussPy+ counterparts:
+
+- ``r_v_diff`` (Table 1: 1.22) -> ``gdcluster_r_vdiff``.
+- ``min_comp`` (Table 1: 6) -> ``gdcluster_min_comp`` (see deviation 11 and ``gdcluster_min_comp_fraction``).
+- neighbourhood radius ("twice the angular resolution") -> ``gdcluster_neighbor_radius``, in pixels, required.
+- ``sigma_min`` (Table 1: 1.5 km/s for HI, "the spectrum resolution" by default) corresponds to GaussPy+'s
+  ``min_fwhm`` (in channels and as a FWHM, not a sigma), which the quality control applies to every fit.
+- ``SNR_0``, ``SNR_2``, ``SNR_4`` set the thresholds of GDCluster's own derivative spectroscopy (Sect. 2.1).
+  Phase 3 starts from GaussPy+'s fits instead (deviation 1), so they have no counterpart here; GaussPy+'s own
+  ``snr``, ``snr_fit`` and ``significance`` apply through its quality control.
+
+Phase 3 is meant to run after phases 1/2: they repair flagged fits with gated refits, then phase 3 imposes the
+neighbour consensus. It accepts any decomposition pickle, though.
+
+Deviations from the paper (checked against the published ApJ version, review of PR #3 / issue #2):
 
 1. Matching operates on gausspyplus's *final fitted* components (``amplitudes_fit`` /
    ``means_fit`` / ``fwhms_fit``), not GDCluster's own pre-fit derivative-spectroscopy initial
@@ -109,7 +124,7 @@ def line_center_separation(
 ) -> float:
     """Relative line-center separation between a central and a neighboring Gaussian component.
 
-    Liu & Du 2025 (arXiv:2509.16572), Eq. 13:
+    Liu & Du 2025, Eq. 13:
     mu_sep = |mu_c - mu_o| / (r_vdiff * min(sigma_c, sigma_o) + mu_e_c)
 
     :param sigma_central: Standard deviation (not FWHM) of the central component.
@@ -377,7 +392,7 @@ def build_weak_wide_prior(
 def refit_spectrum_gdcluster(self: "SpatialFitting", index: int, i: int) -> List:
     """Phase 3 (GDCluster-style) refit of a single spectrum against its spatial neighbors.
 
-    Implements Liu & Du 2025 (arXiv:2509.16572), Sect. 2.2, steps 1-7 (see module docstring for
+    Implements Liu & Du 2025, Sect. 2.2, steps 1-7 (see module docstring for
     the full list of deviations from the paper). Unlike phases 1/2, the new fit is accepted if
     it succeeds without an AICc/flag-based accept/reject gate -- with one exception (deviation
     9): a refit that introduces or worsens negative residual features is rejected, keeping the
