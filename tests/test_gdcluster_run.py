@@ -152,3 +152,18 @@ def test_small_radius_warns_that_phase_3_changes_nothing(tmp_path, capsys, refit
     sp.verbose = True
     sp.spatial_fitting_gdcluster()
     assert "at most 4 neighbours, fewer than 'gdcluster_min_comp' = 6" in capsys.readouterr().out
+
+
+def test_parallel_run_matches_serial_run(tmp_path):
+    #  Passes read a frozen snapshot, so the result must not depend on use_ncpus.
+    pixels = [(y, x) for y in range(4) for x in range(4)]
+    data = {loc: [LINE] for loc in pixels}
+    fits = {loc: [LINE] for loc in pixels}
+    fits[(0, 0)] = [LINE, (0.5, 6.0, 20.0)]
+    outputs = []
+    for use_ncpus in [1, 2]:
+        sp = make_run(tmp_path / f"ncpus_{use_ncpus}", (4, 4), data, fits, gdcluster_min_comp=2, use_ncpus=use_ncpus)
+        sp.spatial_fitting_gdcluster()
+        outputs.append(load_output(sp))
+    for key in ["N_components", "amplitudes_fit", "fwhms_fit", "means_fit", "best_fit_aicc"]:
+        assert outputs[0][key] == outputs[1][key], key

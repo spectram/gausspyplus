@@ -201,27 +201,29 @@ def test_spatial_fitting_phase_2():
     assert sum(data_spatial_fitted_phase_2["refit_iteration"]) == 0
 
 
-def test_gdcluster_phase3_never_worsens_negative_residuals():
+GOLDEN_PHASE_3_N_COMPONENTS = 51
+GOLDEN_PHASE_3_SUM_FWHM = 854.68
+GOLDEN_PHASE_3_SUM_AMP = 20.991
+
+
+def test_gdcluster_phase3_never_worsens_negative_residuals(grs_5x5_phase_2):
     """Phase 3 (gdcluster) must never accept a refit that introduces/worsens negative residuals.
 
     Runs phase 3 on the phase-2 output of the 5x5 GRS test field (mirroring how the notebook
-    chains it) and, for every spectrum phase 3 actually refit, asserts 'N_neg_res_peak' did not
-    increase relative to its phase-2 value. This also exercises the degenerate-bounds fix
-    ('Parameter 'pN' has min == max', observed on real data) end-to-end: the run must complete
-    without any "Error during gdcluster refit" spectra.
+    chains it; built from scratch by the 'grs_5x5_phase_2' fixture) and, for every spectrum phase 3
+    actually refit, asserts 'N_neg_res_peak' did not increase relative to its phase-2 value. This
+    also exercises the degenerate-bounds fix ('Parameter 'pN' has min == max', observed on real
+    data) end-to-end: the run must complete without any "Error during gdcluster refit" spectra.
+    It also checks phase 3's output statistics against golden values.
     """
     from gausspyplus.spatial_fitting.spatial_fitting import SpatialFitting
 
-    with open(
-        ROOT / "tests" / "test_grs/gpy_decomposed/grs-test_field_5x5_g+_fit_fin_sf-p2.pickle",
-        "rb",
-    ) as pfile:
+    with open(grs_5x5_phase_2["phase_2"], "rb") as pfile:
         before = pickle.load(pfile)
 
     sp = SpatialFitting()
-    sp.path_to_pickle_file = ROOT / "tests" / "test_grs/gpy_prepared/grs-test_field_5x5.pickle"
-    sp.path_to_decomp_file = ROOT / "tests" / "test_grs/gpy_decomposed/grs-test_field_5x5_g+_fit_fin_sf-p2.pickle"
-    sp.fin_filename = "grs-test_field_5x5_g+_fit_fin_sf-p2_sf-p3_test"
+    sp.path_to_pickle_file = grs_5x5_phase_2["prepared"]
+    sp.path_to_decomp_file = grs_5x5_phase_2["phase_2"]
     sp.use_ncpus = 1
     sp.log_output = False
     sp.verbose = False
@@ -229,11 +231,19 @@ def test_gdcluster_phase3_never_worsens_negative_residuals():
     sp.gdcluster_neighbor_radius = 2.5
     sp.spatial_fitting_gdcluster()
 
-    with open(
-        ROOT / "tests" / "test_grs/gpy_decomposed" / f"{sp.fin_filename}.pickle",
-        "rb",
-    ) as pfile:
+    with open(Path(sp.decomp_dirname) / f"{sp.fin_filename}.pickle", "rb") as pfile:
         after = pickle.load(pfile)
+
+    #  Phase 3 golden values (macOS, 2026-12, after #9 and #12; radius 2.5, other settings at their defaults).
+    #  Component counts exact, float sums with rtol, as for phases 1/2.
+    assert_stats_match(
+        expected_values=[GOLDEN_PHASE_3_N_COMPONENTS, GOLDEN_PHASE_3_SUM_FWHM, GOLDEN_PHASE_3_SUM_AMP],
+        actual_values=[
+            sum(filter(is_not_none, after["N_components"])),
+            sum(map(sum, filter(is_not_none, after["fwhms_fit"]))),
+            sum(map(sum, filter(is_not_none, after["amplitudes_fit"]))),
+        ],
+    )
 
     n_checked = 0
     for idx, refit_iteration in enumerate(after["refit_iteration"]):
@@ -272,7 +282,7 @@ def test_gdcluster_fin_filename_matches_phase_1_2_convention():
         ), f"unexpected fin_filename {sp.fin_filename!r} for input suffix {input_suffix!r}"
 
 
-def test_gdcluster_flag_off_no_side_effects():
+def test_gdcluster_flag_off_no_side_effects(grs_5x5_phase_2):
     """Phase 3 (gdcluster) settings must not change phase 1's behaviour at all.
 
     Runs phase 1 twice on the same input on this machine: once with every phase 3 setting at its default and
@@ -298,8 +308,8 @@ def test_gdcluster_flag_off_no_side_effects():
 
     def run_phase_1(fin_filename, settings):
         sp = SpatialFitting()
-        sp.path_to_pickle_file = ROOT / "tests" / "test_grs/gpy_prepared/grs-test_field_5x5.pickle"
-        sp.path_to_decomp_file = ROOT / "tests" / "test_grs/gpy_decomposed/grs-test_field_5x5_g+_fit_fin.pickle"
+        sp.path_to_pickle_file = grs_5x5_phase_2["prepared"]
+        sp.path_to_decomp_file = grs_5x5_phase_2["decomposed"]
         sp.fin_filename = fin_filename
         sp.refit_blended = True
         sp.refit_neg_res_peak = True
@@ -313,7 +323,7 @@ def test_gdcluster_flag_off_no_side_effects():
             assert hasattr(sp, key), key
             setattr(sp, key, value)
         sp.spatial_fitting()
-        with open(ROOT / "tests" / "test_grs/gpy_decomposed" / f"{fin_filename}.pickle", "rb") as pfile:
+        with open(Path(sp.decomp_dirname) / f"{fin_filename}.pickle", "rb") as pfile:
             return pickle.load(pfile)
 
     from dataclasses import fields

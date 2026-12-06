@@ -4,6 +4,7 @@ Each test builds a 3x3 map (radius 1.5 pixels, so the centre has 8 neighbours) a
 ``refit_spectrum_gdcluster`` on the centre pixel.
 """
 
+import numpy as np
 import pytest
 
 import gausspyplus.decomposition.gp_plus as gp_plus
@@ -153,3 +154,73 @@ def test_strict_neighbor_bounds_exclude_the_outlier_value(record_lmfit_calls, st
     else:
         assert (mean_min, mean_max) == (49.5, 52.0)
         assert mean_ini == 52.0
+
+
+def test_isolated_component_is_removed():
+    #  The centre's fit has the line plus a component at channel 20 that no neighbour has (an isolated noise
+    #  feature); step 3 removes it and the refit keeps only the line.
+    data = {loc: [LINE] for loc in ALL_PIXELS}
+    fits = {loc: [LINE] for loc in ALL_PIXELS}
+    fits[CENTRE] = [LINE, (0.5, 6.0, 20.0)]
+    sp = make_spatial_fitting((3, 3), data_components=data, fit_components=fits)
+
+    _, fit_results, _, _ = refit_centre(sp)
+
+    assert fit_results["N_components"] == 1
+    assert abs(fit_results["means_fit"][0] - 50.0) < 1.0
+
+
+def test_consensus_component_is_added():
+    #  Every pixel's data has a second line at channel 20; every neighbour's fit has it, the centre's fit missed
+    #  it. All 8 neighbours support it (> min_comp = 6), so step 4 adds it to the centre.
+    second = (0.8, 6.0, 20.0)
+    data = {loc: [LINE, second] for loc in ALL_PIXELS}
+    fits = {loc: [LINE, second] for loc in ALL_PIXELS}
+    fits[CENTRE] = [LINE]
+    sp = make_spatial_fitting((3, 3), data_components=data, fit_components=fits)
+
+    _, fit_results, _, _ = refit_centre(sp)
+
+    assert fit_results["N_components"] == 2
+    assert min(abs(np.array(fit_results["means_fit"]) - 20.0)) < 1.0
+
+
+@pytest.mark.parametrize("min_comp, expect_refit", [(6, False), (3, True)])
+def test_corner_sightline_support_depends_on_min_comp(min_comp, expect_refit):
+    #  A corner pixel has 3 neighbours within 1.5 pixels. With the absolute min_comp = 6 none of its
+    #  components can be supported and it keeps its previous fit (review S2, #13); with min_comp = 3 it is refit.
+    data = {loc: [LINE] for loc in ALL_PIXELS}
+    sp = make_spatial_fitting((3, 3), data_components=data, gdcluster_min_comp=min_comp)
+    index = index_of(sp, (0, 0))
+
+    _, fit_results, neighbors, attempted = refit_spectrum_gdcluster(sp, index=index, i=index)
+
+    assert len(neighbors) == 3
+    assert attempted is expect_refit
+    assert (fit_results is not None) is expect_refit
+
+
+def test_nan_neighbours_are_excluded_from_support():
+    #  Three of the centre's 8 neighbours are masked (N_components = None): 5 remain, fewer than min_comp = 6,
+    #  so the centre's line lacks support and the previous fit is kept (review S2, #13).
+    data = {loc: [LINE] for loc in ALL_PIXELS}
+    fits = {loc: [LINE] for loc in ALL_PIXELS}
+    for loc in [(0, 0), (0, 1), (0, 2)]:
+        fits[loc] = None
+    sp = make_spatial_fitting((3, 3), data_components=data, fit_components=fits)
+
+    _, fit_results, neighbors, attempted = refit_centre(sp)
+
+    assert sorted(neighbors.tolist()) == [3, 5, 6, 7, 8]
+    assert fit_results is None and not attempted
+
+
+def test_failed_refit_keeps_previous_fit(monkeypatch):
+    #  If the least-squares refit returns nothing, the spectrum is reported as attempted but left unchanged.
+    data = {loc: [LINE] for loc in ALL_PIXELS}
+    sp = make_spatial_fitting((3, 3), data_components=data)
+    monkeypatch.setattr(sp, "_gaussian_fitting", lambda **kwargs: None)
+
+    _, fit_results, _, attempted = refit_centre(sp)
+
+    assert attempted and fit_results is None
