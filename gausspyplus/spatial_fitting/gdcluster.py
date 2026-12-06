@@ -24,7 +24,8 @@ Deviations from the paper (verified against the arXiv PDF directly, not the abst
    spatial-fitting stage; this is the same input phases 1/2 already operate on.
 2. ``mu_e_c`` (the central component's line-center uncertainty in Eq. 13) is the fitted mean
    uncertainty ``means_fit_err`` (lmfit stderr), with a configurable fallback
-   (``gdcluster_mean_error_fallback``) when it is missing or zero -- not Eq. 12's analytic
+   (``gdcluster_mean_error_fallback``) when it is missing, zero or not finite, and an optional
+   cap (``gdcluster_mean_error_cap``, off by default) -- not Eq. 12's analytic
    noise-propagation error for the derivative-spectroscopy estimate, which has no equivalent in
    gausspyplus's lmfit-based fitting.
 3. The paper's Gaussian is parameterized by standard deviation ``sigma`` (their Eq. 1), while
@@ -300,6 +301,18 @@ def _median_group_values(
     return inferred
 
 
+def mean_error_for_matching(error: Optional[float], fallback: float, cap: Optional[float]) -> float:
+    """The line-centre uncertainty ``mu_e_c`` used in Eq. 13 (deviation 2).
+
+    A missing, zero or non-finite lmfit error is replaced by ``fallback`` (a NaN would otherwise make every
+    similarity zero and remove the component). With ``cap`` set, larger errors are capped: for blended
+    components the lmfit error can reach several channels and would make matching permissive.
+    """
+    if error is None or not np.isfinite(error) or error <= 0:
+        error = fallback
+    return error if cap is None else min(error, cap)
+
+
 def effective_min_comp(min_comp: int, min_comp_fraction: Optional[float], n_available: int) -> float:
     """The support threshold for one sightline.
 
@@ -403,7 +416,10 @@ def refit_spectrum_gdcluster(self: "SpatialFitting", index: int, i: int) -> List
     central_fwhms = list(self.decomposition["fwhms_fit"][index] or [])
     central_mean_errs_raw = list(self.decomposition["means_fit_err"][index] or [])
     central_sigmas = [fwhm / CONVERSION_STD_TO_FWHM for fwhm in central_fwhms]
-    central_mean_errs = [err if err else self.gdcluster_mean_error_fallback for err in central_mean_errs_raw]
+    central_mean_errs = [
+        mean_error_for_matching(err, self.gdcluster_mean_error_fallback, self.gdcluster_mean_error_cap)
+        for err in central_mean_errs_raw
+    ]
 
     matched_neighbor_params: Dict[int, List[Tuple[float, float, float]]] = {c: [] for c in range(len(central_means))}
     unmatched_neighbor_components: List[Tuple[float, float, float, int]] = []

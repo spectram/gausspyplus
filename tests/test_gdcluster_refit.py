@@ -253,3 +253,15 @@ def test_min_comp_fraction_relaxes_support_at_corners(fraction, expect_refit):
 
     assert attempted is expect_refit
     assert (fit_results is not None) is expect_refit
+
+
+def test_nan_mean_error_does_not_remove_the_component():
+    #  A NaN lmfit error on the centre's line used to make every similarity zero, so the line was removed as
+    #  unsupported. It is now treated as missing and the fallback is used (#15, C1).
+    data = {loc: [LINE] for loc in ALL_PIXELS}
+    sp = make_spatial_fitting((3, 3), data_components=data)
+    sp.decomposition["means_fit_err"][index_of(sp, CENTRE)] = [float("nan")]
+
+    _, fit_results, _, attempted = refit_centre(sp)
+
+    assert attempted and fit_results["N_components"] == 1

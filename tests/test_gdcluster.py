@@ -12,6 +12,7 @@ from gausspyplus.spatial_fitting.gdcluster import (
     _median_group_values,
     _group_by_similarity,
     effective_min_comp,
+    mean_error_for_matching,
     build_weak_wide_prior,
     weak_wide_prior_is_feasible,
 )
@@ -268,3 +269,10 @@ def test_build_weak_wide_prior_infeasible_with_default_amp_factor():
         spectrum=spectrum, snr=3.0, snr_fit=1.5, min_fwhm=1.0, amp_max_factor=0.3, fwhm_min_factor=4.0
     )
     assert prior is None
+
+
+def test_mean_error_for_matching():
+    assert mean_error_for_matching(0.3, fallback=1.0, cap=None) == 0.3
+    for missing in [None, 0.0, float("nan"), float("inf")]:
+        assert mean_error_for_matching(missing, fallback=1.0, cap=None) == 1.0
+    assert mean_error_for_matching(7.6, fallback=1.0, cap=2.0) == 2.0

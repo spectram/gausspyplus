@@ -300,6 +300,7 @@ def test_gdcluster_flag_off_no_side_effects(grs_5x5_phase_2):
         "gdcluster_neighbor_radius": 3.5,
         "gdcluster_strict_neighbor_bounds": True,
         "gdcluster_mean_error_fallback": 3.0,
+        "gdcluster_mean_error_cap": 2.0,
         "gdcluster_max_iterations": 3,
         "gdcluster_insert_weak_wide_prior": True,
         "gdcluster_weak_wide_prior_amp_max_factor": 0.9,

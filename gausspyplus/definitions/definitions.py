@@ -676,7 +676,16 @@ class SettingsGDCluster:
         default=1.0,
         metadata={
             "description": "Fallback line-center uncertainty (in channels) used for phase 3 (gdcluster) "
-            "refitting when a component's fitted mean uncertainty is missing or zero. [float]",
+            "refitting when a component's fitted mean uncertainty is missing, zero or not finite. [float]",
+            "simple": False,
+        },
+    )
+    gdcluster_mean_error_cap: Optional[float] = field(
+        default=None,
+        metadata={
+            "description": "Optional upper limit (in channels) on the line-center uncertainty used for matching in "
+            "phase 3 (gdcluster) refitting. The lmfit error of blended components can be several channels, which "
+            "makes matching permissive. None (default): no cap. [float]",
             "simple": False,
         },
     )
