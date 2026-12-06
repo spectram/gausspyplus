@@ -8,8 +8,8 @@ consensus-driven and per-component: it is applied unconditionally to every sight
 fitted Gaussian component is matched against its spatial neighbors' components (Eq. 13-14 of
 the paper), components without enough neighbor support are dropped, components the neighbors
 agree exist but are missing centrally are added, and the (possibly adjusted) component set is
-refit once with parameter bounds taken from the matched neighbors -- the new fit is always
-accepted (no AICc gate).
+refit once with parameter bounds taken from the matched neighbors (deviation 10) -- the new fit
+is always accepted (no AICc gate).
 
 Deviations from the paper (verified against the arXiv PDF directly, not the abstract):
 
@@ -34,18 +34,27 @@ Deviations from the paper (verified against the arXiv PDF directly, not the abst
    existing ``group_fit_solutions`` (see ``spatial_fitting/grouping.py``), and each qualifying
    group's *median* amp/mean/fwhm is used -- deliberately different from that module's
    mean-based ``determine_average_values``, which remains untouched and used only by phases 1/2.
-6. Parameter bounds for surviving/added central components are the min/max of the matched
-   neighbors' values, per the paper -- widened to also include the central component's own
-   current value so it is never outside its own fit bounds (an implementation necessity, not a
-   deviation from the paper's substance). Bounds that still degenerate to a single point (every
-   matched value numerically identical) are widened by a small epsilon, since lmfit rejects a
-   parameter whose min equals its max.
+6. Parameter bounds for surviving central components are the min/max of the matched neighbors'
+   values. By default (``gdcluster_strict_neighbor_bounds = False``) they are widened to include
+   the central component's own current value. This changes the paper's method for outliers: a
+   component whose value lies outside its neighbors' range is not pulled back into it. With
+   ``gdcluster_strict_neighbor_bounds = True`` the bounds are the neighbors' min/max only, as in
+   the paper, and the initial value is clipped into them. Bounds that degenerate to a single
+   point (every matched value numerically identical) are widened by a small epsilon, since lmfit
+   rejects a parameter whose min equals its max.
 7. If the refit yields zero valid components (all filtered out by the standard quality checks),
-   or if there is nothing to fit at all (no surviving/added/prior components), the previous fit
-   for that spectrum is left unchanged.
+   or if there is nothing to fit at all (no surviving or added components), the previous fit for
+   that spectrum is left unchanged. The paper would leave such a sightline empty. A sightline
+   with no consensus components is never refit with the weak, wide prior alone.
 8. Numeric defaults for the optional weak/wide HI prior (``gdcluster_insert_weak_wide_prior``)
    are not specified by the paper (which only says "small upper bound for A and large lower
-   bound for sigma"); see ``build_weak_wide_prior``.
+   bound for sigma"); see ``build_weak_wide_prior``. Its amplitude's lower bound is GaussPy+'s
+   removal threshold ``snr_fit * rms``, because any weaker component is deleted by the quality
+   control. With the default ``gdcluster_weak_wide_prior_amp_max_factor = 0.3`` the prior's upper
+   amplitude bound (0.9 rms for ``snr = 3``) lies below that threshold, so no prior is inserted
+   and a warning is logged; a factor above ``snr_fit / snr`` (0.5 by default) is needed. Its
+   width floor is ``gdcluster_weak_wide_prior_fwhm_min_factor * min_fwhm`` channels, which is
+   narrow for warm HI at fine channel widths.
 9. One gpy+ "standard guardrail" is kept despite the "always accept" design (point 7 above): a
    refit is rejected -- the previous fit is retained -- if it introduces or worsens negative
    residual features (``N_neg_res_peak``), the same diagnostic ``gp_plus.check_for_negative_residual``
@@ -54,11 +63,16 @@ Deviations from the paper (verified against the arXiv PDF directly, not the abst
    flux -- a correctness defect, not a structural choice GDCluster's spatial consensus should be
    allowed to trade off. No other flag (blended components, rchi2, residual normality) is
    guarded this way; those remain "always accept" per the paper's design.
+10. The refit uses the neighbour bounds of step 5 in every least-squares call, including the
+    refit after GaussPy+'s quality control removes a component (``gp_plus.get_best_fit_model``).
+    That quality control (Riener+ 2019, Sect. 3.2.1) is kept, so a component can still be
+    removed for failing it. GaussPy+'s residual-peak search, which phases 1/2 run after every
+    refit, is skipped: it would add components without neighbour support.
 """
 
 from __future__ import annotations
 
-from typing import Dict, List, Sequence, Tuple, TYPE_CHECKING
+from typing import Dict, List, Optional, Sequence, Tuple, TYPE_CHECKING
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -162,16 +176,21 @@ def get_neighbors_within_radius(location: Tuple[int, int], shape: Tuple[int, int
     return indices[distances <= radius]
 
 
-def _bounds_from_matches(matched_values: Sequence[float], own_value: float) -> Tuple[float, float]:
-    """Min/max of matched neighbor values, widened to include the component's own current value.
+def _bounds_from_matches(
+    matched_values: Sequence[float], own_value: float, include_own_value: bool = True
+) -> Tuple[float, float]:
+    """Min/max of matched neighbor values, by default widened to include the component's own value.
 
     Liu & Du 2025, Sect. 2.2, step 5: parameter bounds are "the range defined by the minimum and
     maximum values of the corresponding parameters of the kinematically close neighbors".
-    Widening to include ``own_value`` is an implementation necessity so the current/initial value
-    is always within its own least-squares bounds (lmfit requires min <= value <= max); it does
-    not change the paper's substance since ``own_value`` is the fit's own starting point.
+
+    With ``include_own_value=True`` (setting ``gdcluster_strict_neighbor_bounds=False``, the
+    default) the range is widened to include ``own_value``. This lets an outlier component keep
+    its own value, so it is a deviation from the paper (deviation 6). With
+    ``include_own_value=False`` the bounds are the neighbors' min/max only, as in the paper, and
+    the caller clips the initial value into them (lmfit requires min <= value <= max).
     """
-    values = list(matched_values) + [own_value]
+    values = list(matched_values) + ([own_value] if include_own_value else [])
     return min(values), max(values)
 
 
@@ -252,14 +271,27 @@ def _median_group_values(
     return inferred
 
 
+def weak_wide_prior_is_feasible(snr: float, snr_fit: float, amp_max_factor: float) -> bool:
+    """Whether a weak, wide prior can survive GaussPy+'s quality control at all.
+
+    GaussPy+ removes every fitted component with ``amp < snr_fit * rms`` (Riener+ 2019,
+    Sect. 3.2.1). The prior's amplitude is capped at ``amp_max_factor * snr * rms``, so it can only
+    survive if that cap lies above ``snr_fit * rms``. With the defaults (``snr = 3``,
+    ``snr_fit = snr / 2``, ``amp_max_factor = 0.3``) it does not: the cap is 0.9 rms, below the
+    1.5 rms floor.
+    """
+    return amp_max_factor * snr > snr_fit
+
+
 def build_weak_wide_prior(
     spectrum: Spectrum,
     snr: float,
+    snr_fit: float,
     min_fwhm: float,
     amp_max_factor: float,
     fwhm_min_factor: float,
-) -> Dict:
-    """A single weak, wide Gaussian prior component.
+) -> Optional[Dict]:
+    """A single weak, wide Gaussian prior component, or ``None`` if it could never survive the fit.
 
     Liu & Du 2025, Sect. 2.2: "several weak and wide Gaussians, with a small upper bound for A
     and a large lower bound for sigma, can be manually inserted as priors before the fitting
@@ -267,14 +299,22 @@ def build_weak_wide_prior(
     and no additional components for CO data." Numeric bounds are not specified by the paper;
     ``amp_max_factor``/``fwhm_min_factor`` (settings ``gdcluster_weak_wide_prior_*``) are
     configurable.
+
+    The amplitude's lower bound is GaussPy+'s removal threshold ``snr_fit * rms``: any lower
+    amplitude is deleted by the quality control anyway (see ``weak_wide_prior_is_feasible``). If
+    the upper bound ``amp_max_factor * snr * rms`` is not above that floor, no prior is returned.
+    The FWHM floor is ``fwhm_min_factor * min_fwhm`` channels (not a velocity width).
     """
+    if not weak_wide_prior_is_feasible(snr=snr, snr_fit=snr_fit, amp_max_factor=amp_max_factor):
+        return None
+    amp_min = snr_fit * spectrum.rms_noise
     amp_max = amp_max_factor * snr * spectrum.rms_noise
     fwhm_min = fwhm_min_factor * min_fwhm
     return {
-        "amp_ini": 0.5 * amp_max,
+        "amp_ini": 0.5 * (amp_min + amp_max),
         "mean_ini": float(np.mean(spectrum.channels)),
         "fwhm_ini": 1.5 * fwhm_min,
-        "amp_bounds": [0.0, amp_max],
+        "amp_bounds": [amp_min, amp_max],
         "mean_bounds": [float(spectrum.channels[0]), float(spectrum.channels[-1])],
         "fwhm_bounds": [fwhm_min, None],
     }
@@ -355,18 +395,20 @@ def refit_spectrum_gdcluster(self: "SpatialFitting", index: int, i: int) -> List
         if len(matches) < self.gdcluster_min_comp:
             continue
         match_amps, match_means, match_sigmas = zip(*matches)
-        amp_min, amp_max = _bounds_from_matches(match_amps, central_amps[c])
-        mean_min, mean_max = _bounds_from_matches(match_means, central_means[c])
-        sigma_min, sigma_max = _bounds_from_matches(match_sigmas, central_sigmas[c])
+        include_own = not self.gdcluster_strict_neighbor_bounds
+        amp_min, amp_max = _bounds_from_matches(match_amps, central_amps[c], include_own)
+        mean_min, mean_max = _bounds_from_matches(match_means, central_means[c], include_own)
+        sigma_min, sigma_max = _bounds_from_matches(match_sigmas, central_sigmas[c], include_own)
         amp_bounds = _widen_degenerate_bounds(max(0.0, amp_min), amp_max)
         mean_bounds = _widen_degenerate_bounds(mean_min, mean_max)
         fwhm_bounds = _widen_degenerate_bounds(
             max(0.0, sigma_min * CONVERSION_STD_TO_FWHM), sigma_max * CONVERSION_STD_TO_FWHM
         )
         fit_components[str(len(fit_components) + 1)] = {
-            "amp_ini": central_amps[c],
-            "mean_ini": central_means[c],
-            "fwhm_ini": central_fwhms[c],
+            #  With strict bounds the own value can lie outside them: start from the nearest bound.
+            "amp_ini": float(np.clip(central_amps[c], *amp_bounds)),
+            "mean_ini": float(np.clip(central_means[c], *mean_bounds)),
+            "fwhm_ini": float(np.clip(central_fwhms[c], *fwhm_bounds)),
             "amp_bounds": list(amp_bounds),
             "mean_bounds": list(mean_bounds),
             "fwhm_bounds": list(fwhm_bounds),
@@ -396,23 +438,30 @@ def refit_spectrum_gdcluster(self: "SpatialFitting", index: int, i: int) -> List
         noise_spike_intervals=self.noise_spike_intervals[index],
     )
 
-    #  Step 7 (optional): pre-insert a weak, wide prior component, unconditionally.
+    if not fit_components:
+        #  Deviation 7: every component was removed as noise and nothing qualified to be added.
+        #  The previous fit is left unchanged; in particular the sightline is not refit with the
+        #  weak, wide prior alone, which would replace N real components by one faint one.
+        return [index, None, neighbor_indices, False]
+
+    #  Step 7 (optional): pre-insert a weak, wide prior component next to the consensus components.
     if self.gdcluster_insert_weak_wide_prior:
-        fit_components[str(len(fit_components) + 1)] = build_weak_wide_prior(
+        prior = build_weak_wide_prior(
             spectrum=spectrum,
             snr=self.snr,
+            snr_fit=self.decomposition["improve_fit_settings"].snr_fit,
             min_fwhm=self.min_fwhm,
             amp_max_factor=self.gdcluster_weak_wide_prior_amp_max_factor,
             fwhm_min_factor=self.gdcluster_weak_wide_prior_fwhm_min_factor,
         )
+        if prior is not None:
+            fit_components[str(len(fit_components) + 1)] = prior
 
-    if not fit_components:
-        #  Everything was removed as noise and nothing qualified to be added: leave unchanged.
-        return [index, None, neighbor_indices, False]
-
-    #  Step 6: refit the original (unsmoothed) spectrum once, with the adjusted component set
-    #  and bounds. Reuses the same lmfit + quality-control routine as phases 1/2.
-    fit_results = self._gaussian_fitting(spectrum=spectrum, fit_components=fit_components)
+    #  Step 6: refit the original (unsmoothed) spectrum once, with the adjusted component set and
+    #  the neighbour bounds. GaussPy+'s quality control still removes components that fail its
+    #  criteria (the bounds are kept for that refit), but there is no residual-peak search: it would
+    #  add components without neighbour support and undo steps 3 and 4 (deviation 10).
+    fit_results = self._gaussian_fitting(spectrum=spectrum, fit_components=fit_components, search_residual_peaks=False)
 
     #  Deviation 9 / gpy+ standard guardrail: never accept a refit that introduces or worsens
     #  negative residual features, even though phase 3 otherwise always accepts a successful

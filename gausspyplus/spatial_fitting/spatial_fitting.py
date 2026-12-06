@@ -39,6 +39,7 @@ from gausspyplus.spatial_fitting.grouping import (
     determine_average_values,
 )
 from gausspyplus.utils.misc import remove_elements_at_indices
+from gausspyplus.spatial_fitting.gdcluster import weak_wide_prior_is_feasible
 from gausspyplus.spatial_fitting.ndimage_functions import (
     weighted_median,
     number_of_component_jumps,
@@ -361,6 +362,20 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         )
         say(self._info_text(refit=False), logger=self.logger)
 
+        if self.gdcluster_insert_weak_wide_prior and not weak_wide_prior_is_feasible(
+            snr=self.snr,
+            snr_fit=self.decomposition["improve_fit_settings"].snr_fit,
+            amp_max_factor=self.gdcluster_weak_wide_prior_amp_max_factor,
+        ):
+            say(
+                "\nWARNING: 'gdcluster_insert_weak_wide_prior' is set, but the prior's amplitude cap "
+                f"('gdcluster_weak_wide_prior_amp_max_factor' * snr = "
+                f"{self.gdcluster_weak_wide_prior_amp_max_factor * self.snr:.2f} rms) is not above 'snr_fit' "
+                f"({self.decomposition['improve_fit_settings'].snr_fit:.2f} rms), below which every component is "
+                "removed. No prior is inserted.",
+                logger=self.logger,
+            )
+
         mask_all = np.array([0 if x is None else 1 for x in self.decomposition["N_components"]]).astype(bool)
         if mask is not None:
             mask_all &= np.asarray(mask, dtype=bool)
@@ -372,8 +387,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
 
         before_counts = self._flag_counts_for_reporting()
         say(
-            "\nFlags before phase 3 (GDCluster) refitting:"
-            + self._format_flag_counts(before_counts, self.max_fwhm),
+            "\nFlags before phase 3 (GDCluster) refitting:" + self._format_flag_counts(before_counts, self.max_fwhm),
             logger=self.logger,
         )
 
@@ -1565,6 +1579,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         spectrum: Spectrum,
         fit_components: Dict,
         params_only: bool = False,
+        search_residual_peaks: bool = True,
     ) -> Dict:
         """Perform a new Gaussian decomposition with updated initial guesses.
 
@@ -1572,6 +1587,8 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         :param fit_components: Dictionary containing information about new initial guesses for fit components.
         :param params_only: If set to `True`, the returned dictionary of the fit results will only contain information
         about the amplitudes, FWHM values and mean positions of the fitted components.
+        :param search_residual_peaks: If `True` (phases 1/2), try adding components at significant residual peaks
+        after the fit. Phase 3 sets it to `False`, so its component set stays the one chosen by neighbour consensus.
         :return: Dictionary containing information about the fit results.
         """
 
@@ -1599,7 +1616,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         #  check for unfit residual peaks
         #  TODO: set fitted_residual_peaks to input offset positions??
         fitted_residual_peaks = []
-        new_fit = True
+        new_fit = search_residual_peaks
 
         while new_fit:
             model, fitted_residual_peaks = check_for_peaks_in_residual(

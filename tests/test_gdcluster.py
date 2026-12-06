@@ -11,6 +11,7 @@ from gausspyplus.spatial_fitting.gdcluster import (
     _widen_degenerate_bounds,
     _median_group_values,
     build_weak_wide_prior,
+    weak_wide_prior_is_feasible,
 )
 from gausspyplus.definitions.spectrum import Spectrum
 
@@ -210,12 +211,26 @@ def test_median_group_values_empty_input():
 
 def test_build_weak_wide_prior_bounds():
     spectrum = Spectrum(intensity_values=np.zeros(100), channels=np.arange(100), rms_noise=0.1)
-    prior = build_weak_wide_prior(spectrum=spectrum, snr=3.0, min_fwhm=3.0, amp_max_factor=0.3, fwhm_min_factor=4.0)
+    prior = build_weak_wide_prior(
+        spectrum=spectrum, snr=3.0, snr_fit=1.5, min_fwhm=3.0, amp_max_factor=1.0, fwhm_min_factor=4.0
+    )
     amp_min, amp_max = prior["amp_bounds"]
     fwhm_min, fwhm_max = prior["fwhm_bounds"]
-    assert amp_min == 0.0
-    assert amp_max == 0.3 * 3.0 * 0.1
+    #  The amplitude floor is GaussPy+'s removal threshold snr_fit * rms.
+    assert np.isclose(amp_min, 1.5 * 0.1)
+    assert np.isclose(amp_max, 1.0 * 3.0 * 0.1)
     assert amp_min <= prior["amp_ini"] <= amp_max
     assert fwhm_min == 4.0 * 3.0
     assert fwhm_max is None
     assert fwhm_min <= prior["fwhm_ini"]
+
+
+def test_build_weak_wide_prior_infeasible_with_default_amp_factor():
+    #  Default factor 0.3: cap 0.3 * snr = 0.9 rms is below snr_fit = 1.5 rms, so the prior could never survive.
+    spectrum = Spectrum(intensity_values=np.zeros(100), channels=np.arange(100), rms_noise=0.1)
+    assert not weak_wide_prior_is_feasible(snr=3.0, snr_fit=1.5, amp_max_factor=0.3)
+    assert weak_wide_prior_is_feasible(snr=3.0, snr_fit=1.5, amp_max_factor=0.6)
+    prior = build_weak_wide_prior(
+        spectrum=spectrum, snr=3.0, snr_fit=1.5, min_fwhm=1.0, amp_max_factor=0.3, fwhm_min_factor=4.0
+    )
+    assert prior is None

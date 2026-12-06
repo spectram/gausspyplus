@@ -649,6 +649,16 @@ class SettingsGDCluster:
             "simple": True,
         },
     )
+    gdcluster_strict_neighbor_bounds: bool = field(
+        default=False,
+        metadata={
+            "description": "If True, bound each refit component by the min/max of its matched neighbors only, as "
+            "in Liu & Du 2025, Sect. 2.2, and clip its starting value into that range. If False (default), the "
+            "range is widened to include the component's own current value, so outliers are not pulled back "
+            "towards their neighbors. [bool]",
+            "simple": False,
+        },
+    )
     gdcluster_mean_error_fallback: float = field(
         default=1.0,
         metadata={
@@ -680,16 +690,19 @@ class SettingsGDCluster:
         metadata={
             "description": "Factor multiplying 'snr * rms_noise' to get the upper amplitude bound of the weak, "
             "wide Gaussian prior used in phase 3 (gdcluster) refitting (only used if "
-            "'gdcluster_insert_weak_wide_prior=True'). [float]",
+            "'gdcluster_insert_weak_wide_prior=True'). The lower bound is 'snr_fit * rms_noise', below which "
+            "GaussPy+'s quality control removes any component, so the factor must exceed 'snr_fit / snr' (0.5 "
+            "with the default snr_fit) or no prior is inserted. [float]",
             "simple": False,
         },
     )
     gdcluster_weak_wide_prior_fwhm_min_factor: float = field(
         default=4.0,
         metadata={
-            "description": "Factor multiplying 'min_fwhm' to get the lower FWHM bound of the weak, wide Gaussian "
-            "prior used in phase 3 (gdcluster) refitting (only used if 'gdcluster_insert_weak_wide_prior=True'). "
-            "[float]",
+            "description": "Factor multiplying 'min_fwhm' to get the lower FWHM bound (in channels) of the weak, "
+            "wide Gaussian prior used in phase 3 (gdcluster) refitting (only used if "
+            "'gdcluster_insert_weak_wide_prior=True'). Warm HI has FWHM of about 20 km/s or more, so set this "
+            "from your channel width. [float]",
             "simple": False,
         },
     )
