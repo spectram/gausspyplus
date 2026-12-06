@@ -209,8 +209,9 @@ def test_spatial_fitting_phase_2():
 
     #  Golden values regenerated 2026-07 on numpy 2.2/scipy 1.15/lmfit 1.3 (was [7, 268, 4130.290, 542.379, 1]).
     #  Regenerated 2026-12 (#9): quality-control refits now keep the neighbour bounds, which moves 6 of 100
-    #  spectra (was [6, 267, 4155.947, 552.67, 0] before that fix).
-    assert sp.refitting_iteration == 8
+    #  spectra (was [6, 267, 4155.947, 552.67, 0] before that fix). Since then the number of phase 2 iterations
+    #  also differs between platforms: 8 on macOS/Accelerate, 7 on Linux/OpenBLAS (CI).
+    assert abs(sp.refitting_iteration - 8) <= 1
     assert sum(filter(is_not_none, data_spatial_fitted_phase_2["N_components"])) == 267
     assert np.isclose(
         sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_2["fwhms_fit"]))), 4127.480, rtol=2e-2
