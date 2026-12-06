@@ -11,6 +11,11 @@ agree exist but are missing centrally are added, and the (possibly adjusted) com
 refit once with parameter bounds taken from the matched neighbors (deviation 10) -- the new fit
 is always accepted (no AICc gate).
 
+Running it: set ``refit_gdcluster = True`` (default False) and phase 3 runs automatically after phase 2
+(``SpatialFitting.spatial_fitting(continuity=True)``), on phase 2's output, writing ``..._sf-p3``. Or call
+``SpatialFitting.spatial_fitting_gdcluster()`` on any decomposition pickle; that runs whatever the switch says
+(with a warning if it is False).
+
 Deviations from the paper (verified against the arXiv PDF directly, not the abstract):
 
 1. Matching operates on gausspyplus's *final fitted* components (``amplitudes_fit`` /

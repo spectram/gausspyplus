@@ -2,6 +2,7 @@ import itertools
 import os
 import pickle
 import textwrap
+from dataclasses import fields
 from pathlib import Path
 from typing import Dict, Optional, List, Tuple, Union, Callable
 
@@ -249,8 +250,33 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         if self.phase_two:
             self.list_n_refit.append([self.length])
             self._check_continuity()
+            if self.refit_gdcluster:
+                self._run_phase_3_after_phase_2()
         else:
             self._determine_spectra_for_refitting()
+
+    def _run_phase_3_after_phase_2(self) -> None:
+        """Run phase 3 (gdcluster) on the phase 2 output just written, as part of the pipeline.
+
+        Called at the end of ``spatial_fitting(continuity=True)`` when ``refit_gdcluster`` is True. Phase 3 runs on
+        a fresh ``SpatialFitting`` instance with the same settings, so the phase 2 output file is its input and is
+        never overwritten; the result is written to '..._sf-p3<suffix>.pickle'.
+        """
+        path_phase_2 = os.path.join(self.decomp_dirname, f"{self.fin_filename}.pickle")
+        if not os.path.exists(path_phase_2):
+            say(
+                f"\nWARNING: 'refit_gdcluster' is True, but there is no phase 2 output '{path_phase_2}' "
+                "(e.g. 'only_print_flags' is set); phase 3 is skipped.",
+                logger=self.logger,
+            )
+            return
+        phase_3 = SpatialFitting(path_to_pickle_file=self.path_to_pickle_file, path_to_decomp_file=path_phase_2)
+        for settings_class in (SettingsDefault, SettingsSpatialFitting, SettingsGDCluster):
+            for settings_field in fields(settings_class):
+                setattr(phase_3, settings_field.name, getattr(self, settings_field.name))
+        phase_3.dirpath_gpy = self.dirpath_gpy
+        phase_3.pixel_range = self.pixel_range
+        phase_3.spatial_fitting_gdcluster()
 
     #
     #  --- Phase 3: GDCluster-style consensus refitting (Liu & Du 2025, arXiv:2509.16572) ---
@@ -379,6 +405,10 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         output) using the same decomposition dictionary keys phases 1/2 already write, so the
         result is a normal decomposition pickle that ``Finalize`` can consume like any other.
 
+        How it is started: with ``refit_gdcluster = True`` (default False) phase 3 runs automatically at the end of
+        ``spatial_fitting(continuity=True)`` (phase 2), on phase 2's output. An explicit call of this method runs
+        phase 3 on ``path_to_decomp_file`` whatever ``refit_gdcluster`` is set to, with a warning if it is False.
+
         :param mask: Optional boolean array (flattened, same length/order as ``index_fit``) to
             restrict phase 3 to a sub-region, e.g. for testing. Combined with ``self.pixel_range``
             if that is also set.
@@ -401,8 +431,8 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
 
         if not self.refit_gdcluster:
             say(
-                "\nWARNING: 'refit_gdcluster' is False, but 'spatial_fitting_gdcluster()' was called; running phase 3 "
-                "anyway. Set 'refit_gdcluster = True' to record that phase 3 is intended.",
+                "\nWARNING: 'refit_gdcluster' is False, but 'spatial_fitting_gdcluster()' was called explicitly; "
+                "running phase 3 anyway. With 'refit_gdcluster = True', phase 3 runs automatically after phase 2.",
                 logger=self.logger,
             )
 

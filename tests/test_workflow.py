@@ -6,6 +6,7 @@ from pathlib import Path
 from astropy.io import fits
 
 import numpy as np
+import pytest
 
 ROOT = Path(os.path.realpath(__file__)).parents[1]
 DATA = fits.getdata(ROOT / "data" / "grs-test_field_5x5.fits")
@@ -342,3 +343,48 @@ if __name__ == "__main__":
     # test_spatial_fitting_phase_1()
     # test_spatial_fitting_phase_2()
     # test_gdcluster_flag_off_no_side_effects()
+
+
+@pytest.mark.parametrize("refit_gdcluster", [False, True])
+def test_refit_gdcluster_switch_runs_phase_3_after_phase_2(grs_5x5_phase_2, tmp_path, refit_gdcluster):
+    """With 'refit_gdcluster = True' phase 2 runs phase 3 on its own output (#12, maintainer decision 2026-12-06);
+    with the default False it does not. The automatic run must equal an explicit 'spatial_fitting_gdcluster()'
+    call on the phase 2 output."""
+    import shutil
+    from gausspyplus.spatial_fitting.spatial_fitting import SpatialFitting
+
+    (tmp_path / "gpy_decomposed").mkdir()
+    phase_1 = tmp_path / "gpy_decomposed" / grs_5x5_phase_2["phase_1"].name
+    shutil.copy(grs_5x5_phase_2["phase_1"], phase_1)
+
+    sp = SpatialFitting()
+    sp.path_to_pickle_file = grs_5x5_phase_2["prepared"]
+    sp.path_to_decomp_file = phase_1
+    sp.refit_blended = sp.refit_neg_res_peak = sp.refit_broad = sp.refit_residual = False
+    sp.refit_ncomps = True
+    sp.use_ncpus, sp.log_output, sp.verbose = 1, False, False
+    sp.refit_gdcluster = refit_gdcluster
+    sp.gdcluster_neighbor_radius = 2.5
+    sp.spatial_fitting(continuity=True)
+
+    path_phase_2 = tmp_path / "gpy_decomposed" / "grs-test_field_5x5_g+_fit_fin_sf-p2.pickle"
+    path_phase_3 = tmp_path / "gpy_decomposed" / "grs-test_field_5x5_g+_fit_fin_sf-p3.pickle"
+    assert path_phase_2.exists()
+    assert path_phase_3.exists() is refit_gdcluster
+    if not refit_gdcluster:
+        return
+
+    with open(path_phase_3, "rb") as pfile:
+        automatic = pickle.load(pfile)
+    explicit_run = SpatialFitting()
+    explicit_run.path_to_pickle_file = grs_5x5_phase_2["prepared"]
+    explicit_run.path_to_decomp_file = path_phase_2
+    explicit_run.fin_filename = "explicit_sf-p3"
+    explicit_run.use_ncpus, explicit_run.log_output, explicit_run.verbose = 1, False, False
+    explicit_run.refit_gdcluster = True
+    explicit_run.gdcluster_neighbor_radius = 2.5
+    explicit_run.spatial_fitting_gdcluster()
+    with open(tmp_path / "gpy_decomposed" / "explicit_sf-p3.pickle", "rb") as pfile:
+        explicit = pickle.load(pfile)
+    for key in ["N_components", "amplitudes_fit", "fwhms_fit", "means_fit"]:
+        assert automatic[key] == explicit[key], key

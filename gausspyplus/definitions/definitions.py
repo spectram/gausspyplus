@@ -616,10 +616,11 @@ class SettingsGDCluster:
     refit_gdcluster: bool = field(
         default=False,
         metadata={
-            "description": "Marks that phase 3 of the spatially coherent refitting is intended: consensus-driven, "
-            "per-component refinement against spatial neighbors (Liu & Du 2025, Sect. 2.2). Phase 3 runs when "
-            "'SpatialFitting.spatial_fitting_gdcluster()' is called; if this is False, that call logs a warning "
-            "and runs anyway. Phases 1/2 ignore it. [bool]",
+            "description": "Run phase 3 of the spatially coherent refitting (consensus-driven, per-component "
+            "refinement against spatial neighbors; Liu & Du 2025, Sect. 2.2) automatically after phase 2: "
+            "'spatial_fitting(continuity=True)' then refits its own output and writes '..._sf-p3'. Off by default. "
+            "Calling 'spatial_fitting_gdcluster()' explicitly runs phase 3 whatever this is set to (with a warning "
+            "if it is False). [bool]",
             "simple": True,
         },
     )
