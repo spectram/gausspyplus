@@ -202,9 +202,9 @@ def test_spatial_fitting_phase_2():
     assert sum(data_spatial_fitted_phase_2["refit_iteration"]) == 0
 
 
-GOLDEN_PHASE_3_N_COMPONENTS = 51
-GOLDEN_PHASE_3_SUM_FWHM = 854.68
-GOLDEN_PHASE_3_SUM_AMP = 20.991
+GOLDEN_PHASE_3_N_COMPONENTS = 50
+GOLDEN_PHASE_3_SUM_FWHM = 827.51
+GOLDEN_PHASE_3_SUM_AMP = 20.797
 
 
 def test_gdcluster_phase3_never_worsens_negative_residuals(grs_5x5_phase_2):
@@ -235,8 +235,8 @@ def test_gdcluster_phase3_never_worsens_negative_residuals(grs_5x5_phase_2):
     with open(Path(sp.decomp_dirname) / f"{sp.fin_filename}.pickle", "rb") as pfile:
         after = pickle.load(pfile)
 
-    #  Phase 3 golden values (macOS, 2026-12, after #9 and #12; radius 2.5, other settings at their defaults).
-    #  Platform drift: Linux/OpenBLAS (CI) gives 50 components, macOS/Accelerate 51. The support threshold
+    #  Phase 3 golden values (macOS, 2026-12, after #13; radius 2.5, other settings at their defaults; after #9/#12
+    #  they were 51, 854.68, 20.991). Platform drift: Linux/OpenBLAS (CI) gives 49 components, macOS/Accelerate 50. The support threshold
     #  (min_comp) turns small solver differences into a flipped component, so the count gets +-1 and the sums
     #  rtol 5e-2 (one component is about 2 % of the FWHM sum).
     n_components = sum(filter(is_not_none, after["N_components"]))
