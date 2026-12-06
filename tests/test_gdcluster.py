@@ -10,6 +10,8 @@ from gausspyplus.spatial_fitting.gdcluster import (
     _bounds_from_matches,
     _widen_degenerate_bounds,
     _median_group_values,
+    _group_by_similarity,
+    effective_min_comp,
     build_weak_wide_prior,
     weak_wide_prior_is_feasible,
 )
@@ -178,9 +180,9 @@ def test_median_group_values_never_returns_degenerate_bounds():
     #  A group whose members are all numerically identical would otherwise produce amp/mean/fwhm
     #  bounds with min == max, which lmfit rejects ("Parameter 'pN' has min == max") -- this was
     #  observed on real data (see the phase 3 notebook run).
-    identical_group = [(2.0, 42.0, 5.0) for _ in range(7)]
+    identical_group = [(2.0, 42.0, 5.0, n) for n in range(7)]
 
-    inferred = _median_group_values(identical_group, min_comp=6, mean_separation=2.0, fwhm_separation=4.0)
+    inferred = _median_group_values(identical_group, min_comp=6, r_vdiff=1.22)
 
     assert len(inferred) == 1
     component = inferred[0]
@@ -192,11 +194,11 @@ def test_median_group_values_never_returns_degenerate_bounds():
 def test_median_group_values_min_comp_threshold():
     #  Two velocity clusters of unmatched neighboring components: one with 7 members (> min_comp
     #  of 6, should be added), one with 4 members (<= min_comp, should not).
-    big_group = [(1.0 + 0.01 * i, 50.0 + 0.1 * i, 4.0) for i in range(7)]
-    small_group = [(1.0, 100.0, 4.0) for _ in range(4)]
+    big_group = [(1.0 + 0.01 * i, 50.0 + 0.1 * i, 4.0, i) for i in range(7)]
+    small_group = [(1.0, 100.0, 4.0, n) for n in range(4)]
     unmatched = big_group + small_group
 
-    inferred = _median_group_values(unmatched, min_comp=6, mean_separation=2.0, fwhm_separation=4.0)
+    inferred = _median_group_values(unmatched, min_comp=6, r_vdiff=1.22)
 
     assert len(inferred) == 1
     component = inferred[0]
@@ -206,7 +208,39 @@ def test_median_group_values_min_comp_threshold():
 
 
 def test_median_group_values_empty_input():
-    assert _median_group_values([], min_comp=6, mean_separation=2.0, fwhm_separation=4.0) == []
+    assert _median_group_values([], min_comp=6, r_vdiff=1.22) == []
+
+
+def test_median_group_values_counts_sightlines_not_components():
+    #  Seven unmatched components from only six neighbouring sightlines (neighbour 0 contributes two): the
+    #  support is 6, not 7, so with min_comp = 6 ("greater than") nothing is added (#13, S3).
+    unmatched = [(1.0, 50.0 + 0.1 * n, 4.0, n) for n in range(6)] + [(1.0, 50.3, 4.0, 0)]
+    assert _median_group_values(unmatched, min_comp=6, r_vdiff=1.22) == []
+    assert len(_median_group_values(unmatched, min_comp=5, r_vdiff=1.22)) == 1
+
+
+def test_group_by_similarity_is_width_aware():
+    #  Broad components 3 channels apart belong together (an absolute 2-channel separation would split them);
+    #  narrow components 5 channels apart do not.
+    broad = _group_by_similarity(np.array([50.0, 53.0, 56.0]), np.array([8.0, 8.0, 8.0]), r_vdiff=1.22)
+    narrow = _group_by_similarity(np.array([50.0, 55.0]), np.array([1.0, 1.0]), r_vdiff=1.22)
+    assert broad == [[0, 1, 2]]
+    assert narrow == [[0], [1]]
+
+
+def test_group_by_similarity_does_not_chain():
+    #  A run of components 2 channels apart (sigma 2) would chain into one group if each were compared with the
+    #  last member; compared with the group median, the run splits.
+    means = np.arange(0.0, 20.0, 2.0)
+    groups = _group_by_similarity(means, np.full(means.size, 2.0), r_vdiff=1.22)
+    assert len(groups) > 1
+
+
+def test_effective_min_comp():
+    assert effective_min_comp(min_comp=6, min_comp_fraction=None, n_available=3) == 6
+    assert effective_min_comp(min_comp=6, min_comp_fraction=0.5, n_available=3) == 2
+    assert effective_min_comp(min_comp=6, min_comp_fraction=0.5, n_available=20) == 6
+    assert effective_min_comp(min_comp=6, min_comp_fraction=0.1, n_available=3) == 1
 
 
 def test_build_weak_wide_prior_bounds():

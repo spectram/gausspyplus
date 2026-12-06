@@ -35,10 +35,18 @@ Deviations from the paper (verified against the arXiv PDF directly, not the abst
    ``get_neighbors_within_radius``.
 5. The paper does not specify how an "inferred Gaussian" for a missing component (Sect. 2.2) is
    computed from the matched neighbors, nor how components from different neighboring LoSs are
-   grouped together first. Unmatched neighbor components are grouped by velocity via the
-   existing ``group_fit_solutions`` (see ``spatial_fitting/grouping.py``), and each qualifying
-   group's *median* amp/mean/fwhm is used -- deliberately different from that module's
-   mean-based ``determine_average_values``, which remains untouched and used only by phases 1/2.
+   grouped together first. Unmatched neighbor components are grouped with the paper's own
+   similarity (Eqs. 13-14, against the group's median mean and sigma, with ``mu_e = 0``; see
+   ``_group_by_similarity``), a group's support is the number of distinct neighboring sightlines
+   in it, and each qualifying group's *median* amp/mean/fwhm is used.
+11. Neighbor availability: masked/NaN neighbors (``N_components`` is None) and pixels outside
+    the map are not available; neighbors with 0 components are available and give no support.
+    ``min_comp`` is the paper's absolute count by default. Its strictness depends on the radius
+    and pixel sampling: the paper's 2-beam radius at about 3 pixels per beam gives about 100
+    neighbors, a radius of 2.5 pixels gives 20, and a corner pixel far fewer. The optional
+    ``gdcluster_min_comp_fraction`` scales the threshold with the neighbors available (see
+    ``effective_min_comp``); phase 3 logs how many sightlines had fewer available neighbors
+    than ``min_comp``.
 6. Parameter bounds for surviving central components are the min/max of the matched neighbors'
    values. By default (``gdcluster_strict_neighbor_bounds = False``) they are widened to include
    the central component's own current value. This changes the paper's method for outliers: a
@@ -84,7 +92,7 @@ from scipy.optimize import linear_sum_assignment
 
 from gausspyplus.decomposition.gaussian_functions import CONVERSION_STD_TO_FWHM
 from gausspyplus.definitions.spectrum import Spectrum
-from gausspyplus.spatial_fitting.grouping import get_neighbors, group_fit_solutions
+from gausspyplus.spatial_fitting.grouping import get_neighbors
 
 if TYPE_CHECKING:
     from gausspyplus.spatial_fitting.spatial_fitting import SpatialFitting
@@ -214,22 +222,51 @@ def _widen_degenerate_bounds(lo: float, hi: float, min_width: float = 1e-6) -> T
     return lo - eps, hi + eps
 
 
+def _group_by_similarity(means: np.ndarray, sigmas: np.ndarray, r_vdiff: float) -> List[List[int]]:
+    """Group components by line-centre similarity (Liu & Du 2025, Eqs. 13-14), not by an absolute separation.
+
+    Components are taken in order of increasing mean. Each joins the current group if its similarity (Eq. 14,
+    with ``mu_e = 0``) to the group's median mean and median sigma is positive, else it starts a new group.
+    Comparing with the group median rather than the last member stops a chain of overlapping components from
+    merging separate structures into one group.
+
+    :return: Lists of indices into ``means``, one list per group.
+    """
+    groups: List[List[int]] = []
+    for i in np.argsort(means, kind="stable"):
+        if groups:
+            group = groups[-1]
+            mu_sep = line_center_separation(
+                mean_central=float(np.median(means[group])),
+                sigma_central=float(np.median(sigmas[group])),
+                mean_neighbor=float(means[i]),
+                sigma_neighbor=float(sigmas[i]),
+                mean_error_central=0.0,
+                r_vdiff=r_vdiff,
+            )
+            if similarity(mu_sep) > 0:
+                group.append(int(i))
+                continue
+        groups.append([int(i)])
+    return groups
+
+
 def _median_group_values(
-    unmatched_components: List[Tuple[float, float, float]],
-    min_comp: int,
-    mean_separation: float,
-    fwhm_separation: float,
+    unmatched_components: List[Tuple[float, float, float, int]],
+    min_comp: float,
+    r_vdiff: float,
 ) -> List[Dict]:
-    """Group unmatched neighboring components by velocity and infer missing central components.
+    """Group unmatched neighboring components and infer missing central components.
 
     Liu & Du 2025, Sect. 2.2: "if the number of neighbors is greater than min_comp, a Gaussian
     inferred from neighbors is added to the central LoS." The paper does not specify how
     components from different neighboring LoSs are grouped together, nor how the inferred
-    Gaussian's parameters are computed. Unmatched components (each a (amp, mean, fwhm) tuple
-    from one neighboring LoS) are grouped by mean position with the existing
-    ``group_fit_solutions`` (used unmodified; its own mean-based ``determine_average_values`` is
-    not used here), and the *median* of each qualifying group is taken as the inferred
-    component's initial guess; the group's min/max supplies its fit bounds (step 5).
+    Gaussian's parameters are computed. Unmatched components (each an (amp, mean, fwhm, neighbor
+    index) tuple) are grouped with the paper's own similarity measure (``_group_by_similarity``).
+    A group qualifies if the number of distinct neighboring *sightlines* in it is greater than
+    ``min_comp`` (one neighbor contributing two components counts once). The *median* of each
+    qualifying group is taken as the inferred component's initial guess; the group's min/max
+    supplies its fit bounds (step 5).
 
     :return: One dict per inferred component with keys 'amp'/'mean'/'fwhm' (medians, fwhm in
         FWHM units) and 'amp_bounds'/'mean_bounds'/'fwhm_bounds' (group min/max).
@@ -237,29 +274,16 @@ def _median_group_values(
     if not unmatched_components:
         return []
 
-    amps, means, fwhms = (np.array(x) for x in zip(*unmatched_components))
-    sort_order = np.argsort(means)
-    amps, means, fwhms = amps[sort_order], means[sort_order], fwhms[sort_order]
-
-    grouped = group_fit_solutions(
-        amps_tot=amps,
-        means_tot=means,
-        fwhms_tot=fwhms,
-        split_fwhm=False,
-        mean_separation=mean_separation,
-        fwhm_separation=fwhm_separation,
-    )
+    amps, means, fwhms, neighbors = (np.array(x) for x in zip(*unmatched_components))
 
     inferred = []
-    for group in grouped.values():
-        group_amps = np.asarray(group["amps"])
+    for group in _group_by_similarity(means, fwhms / CONVERSION_STD_TO_FWHM, r_vdiff):
         # Liu & Du 2025: components are added only if their support is *greater than* min_comp
         # (the removal criterion in step 3 uses "*smaller than* min_comp" for the complementary
         # direction) -- both boundaries are taken literally from the paper's wording.
-        if len(group_amps) <= min_comp:
+        if len(set(neighbors[group].tolist())) <= min_comp:
             continue
-        group_means = np.asarray(group["means"])
-        group_fwhms = np.asarray(group["fwhms"])
+        group_amps, group_means, group_fwhms = amps[group], means[group], fwhms[group]
         amp_bounds = _widen_degenerate_bounds(max(0.0, float(np.min(group_amps))), float(np.max(group_amps)))
         mean_bounds = _widen_degenerate_bounds(float(np.min(group_means)), float(np.max(group_means)))
         fwhm_bounds = _widen_degenerate_bounds(max(0.0, float(np.min(group_fwhms))), float(np.max(group_fwhms)))
@@ -274,6 +298,18 @@ def _median_group_values(
             }
         )
     return inferred
+
+
+def effective_min_comp(min_comp: int, min_comp_fraction: Optional[float], n_available: int) -> float:
+    """The support threshold for one sightline.
+
+    By default (``min_comp_fraction = None``) this is the paper's absolute ``min_comp``. With a fraction set, it is
+    ``min(min_comp, ceil(min_comp_fraction * n_available))``, so sightlines at map edges or next to masked regions
+    (fewer available neighbors) need proportionally the same support as interior ones.
+    """
+    if min_comp_fraction is None:
+        return min_comp
+    return min(min_comp, max(1, int(np.ceil(min_comp_fraction * n_available))))
 
 
 def weak_wide_prior_is_feasible(snr: float, snr_fit: float, amp_max_factor: float) -> bool:
@@ -347,13 +383,20 @@ def refit_spectrum_gdcluster(self: "SpatialFitting", index: int, i: int) -> List
     neighbor_indices = get_neighbors_within_radius(
         location=location, shape=self.shape, radius=self.gdcluster_neighbor_radius
     )
+    #  Masked/NaN neighbors (N_components is None) are not available. Neighbors with 0 components are: they
+    #  give no support, which is what makes an isolated component in empty sky unsupported (Sect. 2.2).
     neighbor_indices = np.array(
-        [idx for idx in neighbor_indices if self.decomposition["N_components"][idx]],
+        [idx for idx in neighbor_indices if self.decomposition["N_components"][idx] is not None],
         dtype=int,
     )
 
     if neighbor_indices.size == 0:
         return [index, None, neighbor_indices, False]
+    min_comp = effective_min_comp(
+        min_comp=self.gdcluster_min_comp,
+        min_comp_fraction=self.gdcluster_min_comp_fraction,
+        n_available=neighbor_indices.size,
+    )
 
     central_amps = list(self.decomposition["amplitudes_fit"][index] or [])
     central_means = list(self.decomposition["means_fit"][index] or [])
@@ -363,12 +406,12 @@ def refit_spectrum_gdcluster(self: "SpatialFitting", index: int, i: int) -> List
     central_mean_errs = [err if err else self.gdcluster_mean_error_fallback for err in central_mean_errs_raw]
 
     matched_neighbor_params: Dict[int, List[Tuple[float, float, float]]] = {c: [] for c in range(len(central_means))}
-    unmatched_neighbor_components: List[Tuple[float, float, float]] = []
+    unmatched_neighbor_components: List[Tuple[float, float, float, int]] = []
 
     for n_idx in neighbor_indices:
-        n_amps = self.decomposition["amplitudes_fit"][n_idx]
-        n_means = self.decomposition["means_fit"][n_idx]
-        n_fwhms = self.decomposition["fwhms_fit"][n_idx]
+        n_amps = self.decomposition["amplitudes_fit"][n_idx] or []
+        n_means = self.decomposition["means_fit"][n_idx] or []
+        n_fwhms = self.decomposition["fwhms_fit"][n_idx] or []
         n_sigmas = [fwhm / CONVERSION_STD_TO_FWHM for fwhm in n_fwhms]
 
         row_ind, col_ind, sims = match_one_neighbor(
@@ -389,7 +432,7 @@ def refit_spectrum_gdcluster(self: "SpatialFitting", index: int, i: int) -> List
 
         for o in range(len(n_means)):
             if o not in matched_neighbor_col_indices:
-                unmatched_neighbor_components.append((n_amps[o], n_means[o], n_fwhms[o]))
+                unmatched_neighbor_components.append((n_amps[o], n_means[o], n_fwhms[o], int(n_idx)))
 
     fit_components: Dict[str, Dict] = {}
 
@@ -397,7 +440,7 @@ def refit_spectrum_gdcluster(self: "SpatialFitting", index: int, i: int) -> List
     #  bounds from step 5 ("smaller than min_comp" is removed, so ">= min_comp" is kept).
     for c in range(len(central_means)):
         matches = matched_neighbor_params[c]
-        if len(matches) < self.gdcluster_min_comp:
+        if len(matches) < min_comp:
             continue
         match_amps, match_means, match_sigmas = zip(*matches)
         include_own = not self.gdcluster_strict_neighbor_bounds
@@ -422,9 +465,8 @@ def refit_spectrum_gdcluster(self: "SpatialFitting", index: int, i: int) -> List
     #  Step 4: add components the neighbors agree exist but are missing centrally.
     for inferred in _median_group_values(
         unmatched_components=unmatched_neighbor_components,
-        min_comp=self.gdcluster_min_comp,
-        mean_separation=self.mean_separation,
-        fwhm_separation=self.fwhm_separation,
+        min_comp=min_comp,
+        r_vdiff=self.gdcluster_r_vdiff,
     ):
         fit_components[str(len(fit_components) + 1)] = {
             "amp_ini": inferred["amp"],

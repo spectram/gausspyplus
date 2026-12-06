@@ -467,7 +467,11 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         if mask is not None:
             mask_all &= np.asarray(mask, dtype=bool)
         if self.pixel_range is not None:
-            mask_all &= ~self.nan_mask
+            #  Not 'nan_mask': that also flags spectra with 0 components, which phase 3 can add components to.
+            y_range, x_range = self.pixel_range["y"], self.pixel_range["x"]
+            mask_all &= np.array(
+                [y_range[0] <= y < y_range[1] and x_range[0] <= x < x_range[1] for y, x in self.location]
+            )
 
         indices_selected = np.array(self.decomposition["index_fit"])[mask_all]
         self.indices_refit = indices_selected
@@ -518,7 +522,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
                 use_ncpus=self.use_ncpus, function="refit_gdcluster"
             )
 
-            count_selected, count_refitted = 0, 0
+            count_selected, count_refitted, count_thin = 0, 0, 0
             changed_indices = []
             n_rchi2_increased = n_rchi2_decreased = 0
             n_aicc_increased = n_aicc_decreased = 0
@@ -527,7 +531,9 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
                 if not isinstance(item, list):
                     say(f"Error during gdcluster refit: {item}", logger=self.logger)
                     continue
-                index, fit_results, _, is_refit_attempted = item
+                index, fit_results, available_neighbors, is_refit_attempted = item
+                if len(available_neighbors) < self.gdcluster_min_comp:
+                    count_thin += 1
                 if is_refit_attempted:
                     count_selected += 1
                 if fit_results is not None:
@@ -556,6 +562,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
                 textwrap.dedent(
                     f"""
                     Results of gdcluster refit pass #{iteration + 1}:
+                    {count_thin} spectra had fewer available neighbors than 'gdcluster_min_comp' = {self.gdcluster_min_comp}
                     Tried to refit {count_selected} spectra
                     Successfully refitted {count_refitted} spectra ({refit_percent:.2%}), of which {len(changed_indices)} changed
 

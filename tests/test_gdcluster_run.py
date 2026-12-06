@@ -167,3 +167,20 @@ def test_parallel_run_matches_serial_run(tmp_path):
         outputs.append(load_output(sp))
     for key in ["N_components", "amplitudes_fit", "fwhms_fit", "means_fit", "best_fit_aicc"]:
         assert outputs[0][key] == outputs[1][key], key
+
+
+def test_pixel_range_includes_empty_sightlines(tmp_path, capsys):
+    #  The centre's data has the line but its fit is empty (0 components); all 8 neighbours have it. With a
+    #  pixel_range set, the empty sightline must still be refit and gain the line (#13, S9).
+    pixels = [(y, x) for y in range(3) for x in range(3)]
+    data = {loc: [LINE] for loc in pixels}
+    fits = {loc: [LINE] for loc in pixels}
+    fits[(1, 1)] = []
+    sp = make_run(tmp_path, (3, 3), data, fits, pixel_range={"y": [0, 3], "x": [0, 3]})
+    sp.verbose = True
+
+    sp.spatial_fitting_gdcluster()
+
+    assert load_output(sp)["N_components"][4] == 1
+    #  Every pixel of a 3x3 map has fewer than min_comp = 6 neighbours except the centre (8).
+    assert "8 spectra had fewer available neighbors than 'gdcluster_min_comp' = 6" in capsys.readouterr().out

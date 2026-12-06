@@ -637,8 +637,19 @@ class SettingsGDCluster:
         metadata={
             "description": "Minimum number of kinematically close spatial neighbors required for a component to "
             "be kept (or added) during phase 3 (gdcluster) refitting; components with fewer matches are removed "
-            "as likely noise. [int]",
+            "as likely noise. Liu & Du 2025 use 6 with a radius of twice the beam (about 100 neighbors at 3 pixels "
+            "per beam); with a smaller radius it is relatively stricter. See 'gdcluster_min_comp_fraction'. [int]",
             "simple": True,
+        },
+    )
+    gdcluster_min_comp_fraction: Optional[float] = field(
+        default=None,
+        metadata={
+            "description": "Optional: scale the phase 3 (gdcluster) support threshold with the neighbors available, "
+            "using min(gdcluster_min_comp, ceil(fraction * n_available)) per sightline. Masked neighbors and pixels "
+            "beyond the map edge are not available. None (default) keeps the absolute 'gdcluster_min_comp' of Liu "
+            "& Du 2025, which is stricter at map edges and next to masked regions. [float]",
+            "simple": False,
         },
     )
     gdcluster_neighbor_radius: Optional[float] = field(

@@ -224,3 +224,32 @@ def test_failed_refit_keeps_previous_fit(monkeypatch):
     _, fit_results, _, attempted = refit_centre(sp)
 
     assert attempted and fit_results is None
+
+
+def test_empty_neighbours_are_available_but_give_no_support():
+    #  Two of the centre's neighbours have no emission (0 components). They count as available neighbours
+    #  (8 in total), unlike masked ones, but do not support the centre's line (#13, S4).
+    data = {loc: [LINE] for loc in ALL_PIXELS}
+    fits = {loc: [LINE] for loc in ALL_PIXELS}
+    fits[(0, 0)] = []
+    fits[(0, 1)] = []
+    sp = make_spatial_fitting((3, 3), data_components=data, fit_components=fits)
+
+    _, fit_results, neighbors, attempted = refit_centre(sp)
+
+    assert len(neighbors) == 8
+    assert attempted and fit_results["N_components"] == 1  # still 6 supporting neighbours
+
+
+@pytest.mark.parametrize("fraction, expect_refit", [(None, False), (0.5, True)])
+def test_min_comp_fraction_relaxes_support_at_corners(fraction, expect_refit):
+    #  A corner pixel has 3 neighbours: with the absolute min_comp = 6 its line is unsupported; with
+    #  gdcluster_min_comp_fraction = 0.5 the threshold is ceil(0.5 * 3) = 2 and the line is kept (#13, S2).
+    data = {loc: [LINE] for loc in ALL_PIXELS}
+    sp = make_spatial_fitting((3, 3), data_components=data, gdcluster_min_comp_fraction=fraction)
+    index = index_of(sp, (0, 0))
+
+    _, fit_results, _, attempted = refit_spectrum_gdcluster(sp, index=index, i=index)
+
+    assert attempted is expect_refit
+    assert (fit_results is not None) is expect_refit
