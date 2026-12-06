@@ -24,22 +24,25 @@ def set_up_logger(parentDirname: Union[str, Path], filename: str, method: str = 
     filename = os.path.splitext(os.path.basename(filename))[0]
 
     logname = os.path.join(dirname, f"{date_string}_{method}_{filename}.log")
-    logging.basicConfig(
-        filename=logname,
-        filemode="a",
-        format="%(asctime)s,%(msecs)d %(name)s %(levelname)s %(message)s",
-        datefmt="%H:%M:%S",
-        level=logging.DEBUG,
+
+    #  A package logger with one file handler per stage run. 'logging.basicConfig' (used before) configures the
+    #  root logger only once per process, so a later stage in the same session (e.g. phase 3 after phase 1) kept
+    #  writing into the first stage's file. Replacing the handler here gives every run its own log file, and the
+    #  root logger (and so matplotlib's DEBUG output and the user's own logging setup) is left alone.
+    logger = logging.getLogger("gausspyplus")
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+    for handler in list(logger.handlers):
+        if getattr(handler, "_gausspyplus_stage_log", False):
+            logger.removeHandler(handler)
+            handler.close()
+    handler = logging.FileHandler(logname, mode="a")
+    handler.setFormatter(
+        logging.Formatter(fmt="%(asctime)s,%(msecs)d %(name)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
     )
-
-    # basicConfig configures the root logger at DEBUG, and third-party loggers propagate to
-    # it at DEBUG too unless they have their own level set. matplotlib's font_manager logs a
-    # score for every installed font on every text render at DEBUG - this floods the log file
-    # with thousands of irrelevant lines (in practice, the large majority of it) - so keep
-    # matplotlib at WARNING here.
-    logging.getLogger("matplotlib").setLevel(logging.WARNING)
-
-    return logging.getLogger(__name__)
+    handler._gausspyplus_stage_log = True
+    logger.addHandler(handler)
+    return logger
 
 
 def make_pretty_header(string: str) -> str:
