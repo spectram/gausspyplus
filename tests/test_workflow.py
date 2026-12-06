@@ -161,9 +161,7 @@ def test_spatial_fitting_phase_1():
     #  (e.g. macOS Accelerate vs Linux OpenBLAS) and get wider tolerances.
     #  Regenerated 2026-12 (#9): quality-control refits now keep the neighbour bounds, which moves 3 of 25
     #  spectra (was 1078.92, 147.27 before that fix).
-    assert np.isclose(
-        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_1["fwhms_fit"]))), 1064.33, rtol=2e-2
-    )
+    assert np.isclose(sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_1["fwhms_fit"]))), 1064.33, rtol=2e-2)
     assert np.isclose(
         sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_1["fwhms_fit_err"]))), 145.24, rtol=5e-2
     )
@@ -196,9 +194,7 @@ def test_spatial_fitting_phase_2():
     #  Golden values regenerated 2026-07 on numpy 2.2/scipy 1.15/lmfit 1.3 (was [1078.570, 135.076, 0]).
     #  Regenerated 2026-12 (#9): quality-control refits now keep the neighbour bounds, which moves 3 of 25
     #  spectra (was 1078.92, 147.27 before that fix).
-    assert np.isclose(
-        sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_2["fwhms_fit"]))), 1064.33, rtol=2e-2
-    )
+    assert np.isclose(sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_2["fwhms_fit"]))), 1064.33, rtol=2e-2)
     assert np.isclose(
         sum(map(sum, filter(is_not_none, data_spatial_fitted_phase_2["fwhms_fit_err"]))), 145.24, rtol=5e-2
     )
@@ -271,47 +267,65 @@ def test_gdcluster_fin_filename_matches_phase_1_2_convention():
         sp.path_to_decomp_file = decomp_dir / f"grs-test_field_5x5_g+_fit_fin{input_suffix}.pickle"
         sp.gdcluster_neighbor_radius = 2.5
         sp._check_settings_gdcluster()
-        assert sp.fin_filename == "grs-test_field_5x5_g+_fit_fin_sf-p3", (
-            f"unexpected fin_filename {sp.fin_filename!r} for input suffix {input_suffix!r}"
-        )
+        assert (
+            sp.fin_filename == "grs-test_field_5x5_g+_fit_fin_sf-p3"
+        ), f"unexpected fin_filename {sp.fin_filename!r} for input suffix {input_suffix!r}"
 
 
 def test_gdcluster_flag_off_no_side_effects():
-    """Adding the opt-in phase 3 (gdcluster) code must not change phase 1's behaviour at all.
+    """Phase 3 (gdcluster) settings must not change phase 1's behaviour at all.
 
-    Reruns phase 1 with 'refit_gdcluster' left at its default (False, untouched) and asserts the
-    resulting decomposition dict is *equal* (not merely close) to a golden reference captured
-    from 'refactor' HEAD before the gdcluster code was added (same platform, same settings, same
-    'use_ncpus=1' -> deterministic). This is the literal "flag OFF -> zero behaviour change"
-    regression test for the phase 3 (gdcluster) feature.
+    Runs phase 1 twice on the same input on this machine: once with every phase 3 setting at its default and
+    once with every phase 3 setting changed. The two decomposition dicts must be *equal* (not merely close).
+    Both runs share the platform, so this holds on any BLAS (an earlier version compared with a golden pickle
+    made on macOS and failed on Linux CI). The comparison with phase 1 before phase 3 existed was done once,
+    for PR #3; since #9 keeps fit bounds in quality-control refits, phase 1 itself differs from that version.
     """
     from gausspyplus.spatial_fitting.spatial_fitting import SpatialFitting
 
-    sp = SpatialFitting()
-    sp.path_to_pickle_file = ROOT / "tests" / "test_grs/gpy_prepared/grs-test_field_5x5.pickle"
-    sp.path_to_decomp_file = ROOT / "tests" / "test_grs/gpy_decomposed/grs-test_field_5x5_g+_fit_fin.pickle"
-    sp.fin_filename = "grs-test_field_5x5_g+_fit_fin_sf-p1_gdcluster_flag_off_check"
-    sp.refit_blended = True
-    sp.refit_neg_res_peak = True
-    sp.refit_broad = True
-    sp.refit_residual = True
-    sp.refit_ncomps = True
-    sp.use_ncpus = 1
-    sp.log_output = True
-    sp.verbose = True
-    assert sp.refit_gdcluster is False  # the opt-in flag must default to off
-    sp.spatial_fitting()
+    phase_3_settings_changed = {
+        "refit_gdcluster": True,
+        "gdcluster_r_vdiff": 2.0,
+        "gdcluster_min_comp": 2,
+        "gdcluster_neighbor_radius": 3.5,
+        "gdcluster_strict_neighbor_bounds": True,
+        "gdcluster_mean_error_fallback": 3.0,
+        "gdcluster_max_iterations": 3,
+        "gdcluster_insert_weak_wide_prior": True,
+        "gdcluster_weak_wide_prior_amp_max_factor": 0.9,
+        "gdcluster_weak_wide_prior_fwhm_min_factor": 10.0,
+    }
 
-    with open(
-        ROOT / "tests" / "test_grs/gpy_decomposed" / f"{sp.fin_filename}.pickle",
-        "rb",
-    ) as pfile:
-        data_new = pickle.load(pfile)
+    def run_phase_1(fin_filename, settings):
+        sp = SpatialFitting()
+        sp.path_to_pickle_file = ROOT / "tests" / "test_grs/gpy_prepared/grs-test_field_5x5.pickle"
+        sp.path_to_decomp_file = ROOT / "tests" / "test_grs/gpy_decomposed/grs-test_field_5x5_g+_fit_fin.pickle"
+        sp.fin_filename = fin_filename
+        sp.refit_blended = True
+        sp.refit_neg_res_peak = True
+        sp.refit_broad = True
+        sp.refit_residual = True
+        sp.refit_ncomps = True
+        sp.use_ncpus = 1
+        sp.log_output = False
+        sp.verbose = False
+        for key, value in settings.items():
+            assert hasattr(sp, key), key
+            setattr(sp, key, value)
+        sp.spatial_fitting()
+        with open(ROOT / "tests" / "test_grs/gpy_decomposed" / f"{fin_filename}.pickle", "rb") as pfile:
+            return pickle.load(pfile)
 
-    with open(ROOT / "tests" / "golden" / "phase1_pre_gdcluster.pickle", "rb") as pfile:
-        data_golden = pickle.load(pfile)
+    from dataclasses import fields
+    from gausspyplus.definitions.definitions import SettingsGDCluster
 
-    assert data_new == data_golden
+    #  A new phase 3 setting must be added above, so this test covers it.
+    assert set(phase_3_settings_changed) == {f.name for f in fields(SettingsGDCluster)}
+    assert SpatialFitting().refit_gdcluster is False  # the opt-in flag must default to off
+    data_default = run_phase_1("grs-test_field_5x5_g+_fit_fin_sf-p1_gdcluster_default", {})
+    data_changed = run_phase_1("grs-test_field_5x5_g+_fit_fin_sf-p1_gdcluster_changed", phase_3_settings_changed)
+
+    assert data_default == data_changed
 
 
 if __name__ == "__main__":
