@@ -244,6 +244,9 @@ def test_gdcluster_phase3_never_worsens_negative_residuals(grs_5x5_phase_2):
     assert np.isclose(sum(map(sum, filter(is_not_none, after["fwhms_fit"]))), GOLDEN_PHASE_3_SUM_FWHM, rtol=5e-2)
     assert np.isclose(sum(map(sum, filter(is_not_none, after["amplitudes_fit"]))), GOLDEN_PHASE_3_SUM_AMP, rtol=5e-2)
 
+    #  Phase 3 resets 'refit_iteration' but keeps the phase 1/2 counts (#15, C3).
+    assert after["refit_iteration_pre_p3"] == before["refit_iteration"]
+
     n_checked = 0
     for idx, refit_iteration in enumerate(after["refit_iteration"]):
         if not refit_iteration:

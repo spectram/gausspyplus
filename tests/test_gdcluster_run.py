@@ -199,3 +199,4 @@ def test_output_records_fit_quality_before_phase_3(tmp_path):
     assert output["best_fit_aicc_pre_p3"] == before["best_fit_aicc"]
     assert output["best_fit_rchi2_pre_p3"] == before["best_fit_rchi2"]
     assert output["best_fit_aicc"] != before["best_fit_aicc"]  # the centre was refit
+    assert output["refit_iteration_pre_p3"] is None  # the synthetic input has no refit history

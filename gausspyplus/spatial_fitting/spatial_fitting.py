@@ -165,6 +165,8 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
 
         self.n_indices = len(self.decomposition["index_fit"])
 
+        #  Each run counts its own refits; phase 3 keeps the input's counts (see 'spatial_fitting_gdcluster').
+        self._refit_iteration_input = self.decomposition.get("refit_iteration")
         self.decomposition["refit_iteration"] = [0] * self.n_indices
 
         self.neighbor_indices = np.array([None] * self.n_indices)
@@ -428,7 +430,9 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         output) using the same decomposition dictionary keys phases 1/2 already write, so the
         result is a normal decomposition pickle that ``Finalize`` can consume like any other. Two
         extra keys, 'best_fit_aicc_pre_p3' and 'best_fit_rchi2_pre_p3', hold each spectrum's values
-        from before phase 3, to find the spectra whose fit got statistically worse.
+        from before phase 3, to find the spectra whose fit got statistically worse;
+        'refit_iteration_pre_p3' keeps the input's refit counts, since 'refit_iteration' is reset
+        and counts phase 3's refits only.
 
         How it is started: with ``refit_gdcluster = True`` (default False) phase 3 runs automatically at the end of
         ``spatial_fitting(continuity=True)`` (phase 2), on phase 2's output. An explicit call of this method runs
@@ -507,6 +511,9 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         #  None for spectra without a fit.
         self.decomposition["best_fit_aicc_pre_p3"] = list(self.decomposition["best_fit_aicc"])
         self.decomposition["best_fit_rchi2_pre_p3"] = list(self.decomposition["best_fit_rchi2"])
+        #  'refit_iteration' counts phase 3's own refits (as each phase counts its own); the input's counts are
+        #  kept here (None if the input has none, e.g. a raw decomposition).
+        self.decomposition["refit_iteration_pre_p3"] = self._refit_iteration_input
 
         before_counts = self._flag_counts_for_reporting()
         say(
