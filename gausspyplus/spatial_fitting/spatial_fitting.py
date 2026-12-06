@@ -50,6 +50,23 @@ from gausspyplus.utils.output import set_up_logger, say, make_pretty_header
 from gausspyplus.definitions.definitions import SettingsDefault, SettingsSpatialFitting, SettingsGDCluster
 
 
+#  Keys of a refit's result that replace the stored fit; shared by all three phases so their output files agree.
+FIT_RESULT_KEYS = [
+    "amplitudes_fit",
+    "fwhms_fit",
+    "means_fit",
+    "amplitudes_fit_err",
+    "fwhms_fit_err",
+    "means_fit_err",
+    "best_fit_rchi2",
+    "best_fit_aicc",
+    "N_components",
+    "pvalue",
+    "N_neg_res_peak",
+    "N_blended",
+]
+
+
 class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster, BaseChecks):
     def __init__(
         self,
@@ -353,6 +370,12 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
             - {fmt('ncomps')} spectra w/ differing number of components"""
         )
 
+    def _store_fit_results(self, index: int, fit_results: Dict) -> None:
+        """Replace the stored fit of spectrum ``index`` with an accepted refit (all phases)."""
+        self.decomposition["refit_iteration"][index] += 1
+        for key in FIT_RESULT_KEYS:
+            self.decomposition[key][index] = fit_results[key]
+
     def _gdcluster_fit_changed(self, index: int, fit_results: Dict) -> bool:
         """Whether a phase 3 refit changed the stored fit beyond floating-point noise (``np.allclose`` defaults)."""
         if fit_results["N_components"] != self.decomposition["N_components"][index]:
@@ -491,21 +514,6 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
             logger=self.logger,
         )
 
-        keys = [
-            "amplitudes_fit",
-            "fwhms_fit",
-            "means_fit",
-            "amplitudes_fit_err",
-            "fwhms_fit_err",
-            "means_fit_err",
-            "best_fit_rchi2",
-            "best_fit_aicc",
-            "N_components",
-            "pvalue",
-            "N_neg_res_peak",
-            "N_blended",
-        ]
-
         #  Each pass reads a frozen snapshot of the decomposition (results are written back only after the pass),
         #  so the outcome does not depend on 'use_ncpus' or on the order in which spectra are refit. Pass 1 refits
         #  every selected spectrum; each later pass refits only selected spectra with a neighbour (within the
@@ -559,11 +567,9 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
                             n_aicc_decreased += 1
 
                     count_refitted += 1
-                    self.decomposition["refit_iteration"][index] += 1
                     if self._gdcluster_fit_changed(index, fit_results):
                         changed_indices.append(index)
-                    for key in keys:
-                        self.decomposition[key][index] = fit_results[key]
+                    self._store_fit_results(index, fit_results)
 
             refit_percent = 0 if count_selected == 0 else count_refitted / count_selected
             say(
@@ -886,21 +892,6 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         #  reset the mask for spectra selected for refitting
         self.mask_refitted = np.zeros(self.n_indices)
 
-        keys = [
-            "amplitudes_fit",
-            "fwhms_fit",
-            "means_fit",
-            "amplitudes_fit_err",
-            "fwhms_fit_err",
-            "means_fit_err",
-            "best_fit_rchi2",
-            "best_fit_aicc",
-            "N_components",
-            "pvalue",
-            "N_neg_res_peak",
-            "N_blended",
-        ]
-
         count_selected, count_refitted = 0, 0
 
         #  collect results of the multiprocessing routine
@@ -916,10 +907,8 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
             self.neighbor_indices[index] = indices_neighbors
             if fit_results is not None:
                 count_refitted += 1
-                self.decomposition["refit_iteration"][index] += 1
                 self.mask_refitted[index] = 1
-                for key in keys:
-                    self.decomposition[key][index] = fit_results[key]
+                self._store_fit_results(index, fit_results)
 
         #  print statistics of the refitting iteration to the terminal
 
