@@ -616,9 +616,10 @@ class SettingsGDCluster:
     refit_gdcluster: bool = field(
         default=False,
         metadata={
-            "description": "Run phase 3 of the spatially coherent refitting: consensus-driven, per-component "
-            "refinement against spatial neighbors (Liu & Du 2025, arXiv:2509.16572, Sect. 2.2). Opt-in and "
-            "independent of phases 1/2. [bool]",
+            "description": "Marks that phase 3 of the spatially coherent refitting is intended: consensus-driven, "
+            "per-component refinement against spatial neighbors (Liu & Du 2025, Sect. 2.2). Phase 3 runs when "
+            "'SpatialFitting.spatial_fitting_gdcluster()' is called; if this is False, that call logs a warning "
+            "and runs anyway. Phases 1/2 ignore it. [bool]",
             "simple": True,
         },
     )
@@ -670,9 +671,11 @@ class SettingsGDCluster:
     gdcluster_max_iterations: int = field(
         default=1,
         metadata={
-            "description": "Number of passes of phase 3 (gdcluster) refitting. The Liu & Du 2025 method is a "
-            "single pass (default); higher values re-run the procedure on spectra whose neighbor set changed. "
-            "[int]",
+            "description": "Maximum number of passes of phase 3 (gdcluster) refitting. The Liu & Du 2025 method "
+            "is a single pass (default). Each further pass refits only the spectra with a neighbor (within "
+            "'gdcluster_neighbor_radius') whose fit changed in the previous pass, and stops early when no fit "
+            "changed. Each pass reads the fits as they were at its start. The weak, wide prior is only inserted "
+            "in the first pass. [int]",
             "simple": False,
         },
     )

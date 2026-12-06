@@ -114,3 +114,32 @@ def make_spatial_fitting(
 
 def index_of(sp: SpatialFitting, loc: Tuple[int, int]) -> int:
     return sp.location.index(loc)
+
+
+def write_field_pickles(sp: SpatialFitting, dirpath) -> Tuple[str, str]:
+    """Write the synthetic field of ``make_spatial_fitting`` as prepared/decomposed pickles under ``dirpath``.
+
+    For end-to-end runs of ``SpatialFitting.spatial_fitting_gdcluster``, which reads its inputs from files.
+    :return: (path_to_pickle_file, path_to_decomp_file)
+    """
+    import pickle
+    from pathlib import Path
+
+    dirpath = Path(dirpath)
+    (dirpath / "gpy_prepared").mkdir(parents=True, exist_ok=True)
+    (dirpath / "gpy_decomposed").mkdir(parents=True, exist_ok=True)
+    prepared = {
+        "data_list": sp.data,
+        "error": sp.errors,
+        "header": {"NAXIS1": sp.shape[1], "NAXIS2": sp.shape[0], "NAXIS3": N_CHANNELS},
+        "location": sp.location,
+        "signal_ranges": sp.signal_intervals,
+        "noise_spike_ranges": sp.noise_spike_intervals,
+    }
+    path_prepared = dirpath / "gpy_prepared" / "synthetic.pickle"
+    path_decomposed = dirpath / "gpy_decomposed" / "synthetic_g+_fit_fin.pickle"
+    with open(path_prepared, "wb") as f:
+        pickle.dump(prepared, f)
+    with open(path_decomposed, "wb") as f:
+        pickle.dump(sp.decomposition, f)
+    return str(path_prepared), str(path_decomposed)

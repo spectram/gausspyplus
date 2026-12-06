@@ -444,8 +444,9 @@ def refit_spectrum_gdcluster(self: "SpatialFitting", index: int, i: int) -> List
         #  weak, wide prior alone, which would replace N real components by one faint one.
         return [index, None, neighbor_indices, False]
 
-    #  Step 7 (optional): pre-insert a weak, wide prior component next to the consensus components.
-    if self.gdcluster_insert_weak_wide_prior:
+    #  Step 7 (optional): pre-insert a weak, wide prior component next to the consensus components. Only in
+    #  the first pass: in later passes a surviving prior is an ordinary component of the central fit.
+    if self.gdcluster_insert_weak_wide_prior and getattr(self, "_gdcluster_pass", 1) == 1:
         prior = build_weak_wide_prior(
             spectrum=spectrum,
             snr=self.snr,

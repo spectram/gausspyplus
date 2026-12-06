@@ -39,7 +39,7 @@ from gausspyplus.spatial_fitting.grouping import (
     determine_average_values,
 )
 from gausspyplus.utils.misc import remove_elements_at_indices
-from gausspyplus.spatial_fitting.gdcluster import weak_wide_prior_is_feasible
+from gausspyplus.spatial_fitting.gdcluster import get_neighbors_within_radius, weak_wide_prior_is_feasible
 from gausspyplus.spatial_fitting.ndimage_functions import (
     weighted_median,
     number_of_component_jumps,
@@ -269,12 +269,19 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
             error_message="You need to set 'gdcluster_neighbor_radius' (in pixels; e.g. twice the beam FWHM "
             "converted to pixels) to use 'spatial_fitting_gdcluster'.",
         )
+        if self.gdcluster_neighbor_radius < 1:
+            raise ValueError(
+                f"'gdcluster_neighbor_radius' = {self.gdcluster_neighbor_radius} pixels is below 1: no spectrum "
+                "would have a neighbour and phase 3 would change nothing."
+            )
+        if self.gdcluster_max_iterations < 1:
+            raise ValueError(f"'gdcluster_max_iterations' must be at least 1 (is {self.gdcluster_max_iterations}).")
         if self.fin_filename is None:
             #  Matches the phase 1/2 convention (_check_settings above): strip whichever prior
             #  phase suffix the input decomp file carries, so phase 3 output is always named
             #  '..._sf-p3', regardless of whether it was chained off phase 1, phase 2, or the raw
             #  decompose output.
-            stem = self.filename.replace("_sf-p1", "").replace("_sf-p2", "")
+            stem = self.filename.replace("_sf-p1", "").replace("_sf-p2", "").replace("_sf-p3", "")
             self.fin_filename = f"{stem}_sf-p3{self.suffix or ''}"
 
     def _flag_counts_for_reporting(self) -> Dict[str, int]:
@@ -320,6 +327,35 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
             - {fmt('ncomps')} spectra w/ differing number of components"""
         )
 
+    def _gdcluster_fit_changed(self, index: int, fit_results: Dict) -> bool:
+        """Whether a phase 3 refit changed the stored fit beyond floating-point noise (``np.allclose`` defaults)."""
+        if fit_results["N_components"] != self.decomposition["N_components"][index]:
+            return True
+
+        def sorted_params(amps, fwhms, means):
+            params = np.array([amps or [], fwhms or [], means or []], dtype=float)
+            return params[:, np.argsort(params[2])] if params.size else params
+
+        old = sorted_params(*(self.decomposition[key][index] for key in ["amplitudes_fit", "fwhms_fit", "means_fit"]))
+        new = sorted_params(*(fit_results[key] for key in ["amplitudes_fit", "fwhms_fit", "means_fit"]))
+        return not np.allclose(old, new)
+
+    def _indices_with_changed_neighbors(self, indices: np.ndarray, changed_indices: List[int]) -> np.ndarray:
+        """Those of ``indices`` with at least one neighbour (within ``gdcluster_neighbor_radius``) in ``changed_indices``."""
+        changed = set(changed_indices)
+        return np.array(
+            [
+                index
+                for index in indices
+                if changed.intersection(
+                    get_neighbors_within_radius(
+                        location=self.location[index], shape=self.shape, radius=self.gdcluster_neighbor_radius
+                    ).tolist()
+                )
+            ],
+            dtype=int,
+        )
+
     def spatial_fitting_gdcluster(self, mask: Optional[np.ndarray] = None) -> None:
         """Phase 3 of the spatially coherent refitting: GDCluster-style consensus refinement.
 
@@ -363,6 +399,26 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         )
         say(self._info_text(refit=False), logger=self.logger)
 
+        if not self.refit_gdcluster:
+            say(
+                "\nWARNING: 'refit_gdcluster' is False, but 'spatial_fitting_gdcluster()' was called; running phase 3 "
+                "anyway. Set 'refit_gdcluster = True' to record that phase 3 is intended.",
+                logger=self.logger,
+            )
+
+        n_neighbors_interior = get_neighbors_within_radius(
+            location=(int(np.ceil(self.gdcluster_neighbor_radius)),) * 2,
+            shape=(2 * int(np.ceil(self.gdcluster_neighbor_radius)) + 1,) * 2,
+            radius=self.gdcluster_neighbor_radius,
+        ).size
+        if n_neighbors_interior < self.gdcluster_min_comp:
+            say(
+                f"\nWARNING: with 'gdcluster_neighbor_radius' = {self.gdcluster_neighbor_radius} pixels a spectrum has "
+                f"at most {n_neighbors_interior} neighbours, fewer than 'gdcluster_min_comp' = "
+                f"{self.gdcluster_min_comp}: every component lacks support and phase 3 changes nothing.",
+                logger=self.logger,
+            )
+
         if self.gdcluster_insert_weak_wide_prior and not weak_wide_prior_is_feasible(
             snr=self.snr,
             snr_fit=self.decomposition["improve_fit_settings"].snr_fit,
@@ -383,7 +439,8 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         if self.pixel_range is not None:
             mask_all &= ~self.nan_mask
 
-        self.indices_refit = np.array(self.decomposition["index_fit"])[mask_all]
+        indices_selected = np.array(self.decomposition["index_fit"])[mask_all]
+        self.indices_refit = indices_selected
         self.locations_refit = np.take(np.array(self.location), self.indices_refit, axis=0)
 
         before_counts = self._flag_counts_for_reporting()
@@ -407,8 +464,21 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
             "N_blended",
         ]
 
+        #  Each pass reads a frozen snapshot of the decomposition (results are written back only after the pass),
+        #  so the outcome does not depend on 'use_ncpus' or on the order in which spectra are refit. Pass 1 refits
+        #  every selected spectrum; each later pass refits only selected spectra with a neighbour (within the
+        #  radius) whose fit changed in the pass before. The weak, wide prior is inserted in pass 1 only.
         for iteration in range(self.gdcluster_max_iterations):
-            say(f"\nstart gdcluster refit pass #{iteration + 1}...", logger=self.logger)
+            self._gdcluster_pass = iteration + 1
+            if iteration > 0:
+                self.indices_refit = self._indices_with_changed_neighbors(indices_selected, changed_indices)
+                self.locations_refit = np.take(np.array(self.location), self.indices_refit, axis=0)
+                if self.indices_refit.size == 0:
+                    break
+            say(
+                f"\nstart gdcluster refit pass #{iteration + 1} ({self.indices_refit.size} spectra)...",
+                logger=self.logger,
+            )
 
             import gausspyplus.parallel_processing.parallel_processing
 
@@ -445,7 +515,8 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
 
                     count_refitted += 1
                     self.decomposition["refit_iteration"][index] += 1
-                    changed_indices.append(index)
+                    if self._gdcluster_fit_changed(index, fit_results):
+                        changed_indices.append(index)
                     for key in keys:
                         self.decomposition[key][index] = fit_results[key]
 
@@ -455,7 +526,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
                     f"""
                     Results of gdcluster refit pass #{iteration + 1}:
                     Tried to refit {count_selected} spectra
-                    Successfully refitted {count_refitted} spectra ({refit_percent:.2%})
+                    Successfully refitted {count_refitted} spectra ({refit_percent:.2%}), of which {len(changed_indices)} changed
 
                     Of the {count_refitted} successfully refit spectra (independent of the 'flag_rchi2' toggle):
                     - reduced chi-square increased for {n_rchi2_increased}, decreased for {n_rchi2_decreased}
