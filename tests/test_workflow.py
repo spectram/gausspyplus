@@ -235,15 +235,13 @@ def test_gdcluster_phase3_never_worsens_negative_residuals(grs_5x5_phase_2):
         after = pickle.load(pfile)
 
     #  Phase 3 golden values (macOS, 2026-12, after #9 and #12; radius 2.5, other settings at their defaults).
-    #  Component counts exact, float sums with rtol, as for phases 1/2.
-    assert_stats_match(
-        expected_values=[GOLDEN_PHASE_3_N_COMPONENTS, GOLDEN_PHASE_3_SUM_FWHM, GOLDEN_PHASE_3_SUM_AMP],
-        actual_values=[
-            sum(filter(is_not_none, after["N_components"])),
-            sum(map(sum, filter(is_not_none, after["fwhms_fit"]))),
-            sum(map(sum, filter(is_not_none, after["amplitudes_fit"]))),
-        ],
-    )
+    #  Platform drift: Linux/OpenBLAS (CI) gives 50 components, macOS/Accelerate 51. The support threshold
+    #  (min_comp) turns small solver differences into a flipped component, so the count gets +-1 and the sums
+    #  rtol 5e-2 (one component is about 2 % of the FWHM sum).
+    n_components = sum(filter(is_not_none, after["N_components"]))
+    assert abs(n_components - GOLDEN_PHASE_3_N_COMPONENTS) <= 1, n_components
+    assert np.isclose(sum(map(sum, filter(is_not_none, after["fwhms_fit"]))), GOLDEN_PHASE_3_SUM_FWHM, rtol=5e-2)
+    assert np.isclose(sum(map(sum, filter(is_not_none, after["amplitudes_fit"]))), GOLDEN_PHASE_3_SUM_AMP, rtol=5e-2)
 
     n_checked = 0
     for idx, refit_iteration in enumerate(after["refit_iteration"]):
