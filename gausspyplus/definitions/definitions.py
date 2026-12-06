@@ -609,3 +609,124 @@ class SettingsSpatialFitting:
             "simple": False,
         },
     )
+
+
+@dataclass
+class SettingsGDCluster:
+    refit_gdcluster: bool = field(
+        default=False,
+        metadata={
+            "description": "Run phase 3 of the spatially coherent refitting (consensus-driven, per-component "
+            "refinement against spatial neighbors; Liu & Du 2025, Sect. 2.2) automatically after phase 2: "
+            "'spatial_fitting(continuity=True)' then refits its own output and writes '..._sf-p3'. Off by default. "
+            "Calling 'spatial_fitting_gdcluster()' explicitly runs phase 3 whatever this is set to (with a warning "
+            "if it is False). [bool]",
+            "simple": True,
+        },
+    )
+    gdcluster_r_vdiff: float = field(
+        default=1.22,
+        metadata={
+            "description": "Hyper-parameter 'r_v_diff' (Rayleigh criterion) used in the line-center separation "
+            "measure for phase 3 (gdcluster) refitting. [float]",
+            "simple": False,
+        },
+    )
+    gdcluster_min_comp: int = field(
+        default=6,
+        metadata={
+            "description": "Minimum number of kinematically close spatial neighbors required for a component to "
+            "be kept (or added) during phase 3 (gdcluster) refitting; components with fewer matches are removed "
+            "as likely noise. Liu & Du 2025 use 6 with a radius of twice the beam (about 100 neighbors at 3 pixels "
+            "per beam); with a smaller radius it is relatively stricter. See 'gdcluster_min_comp_fraction'. [int]",
+            "simple": True,
+        },
+    )
+    gdcluster_min_comp_fraction: Optional[float] = field(
+        default=None,
+        metadata={
+            "description": "Optional: scale the phase 3 (gdcluster) support threshold with the neighbors available, "
+            "using min(gdcluster_min_comp, ceil(fraction * n_available)) per sightline. Masked neighbors and pixels "
+            "beyond the map edge are not available. None (default) keeps the absolute 'gdcluster_min_comp' of Liu "
+            "& Du 2025, which is stricter at map edges and next to masked regions. [float]",
+            "simple": False,
+        },
+    )
+    gdcluster_neighbor_radius: Optional[float] = field(
+        default=None,
+        metadata={
+            "description": "Radius in pixels within which spatial neighbors are considered for phase 3 "
+            "(gdcluster) refitting. Liu & Du 2025 use twice the angular resolution (beam FWHM) converted to "
+            "pixels; this must be supplied by the user since this class has no beam/pixel-scale information. "
+            "[float]",
+            "simple": True,
+        },
+    )
+    gdcluster_strict_neighbor_bounds: bool = field(
+        default=False,
+        metadata={
+            "description": "If True, bound each refit component by the min/max of its matched neighbors only, as "
+            "in Liu & Du 2025, Sect. 2.2, and clip its starting value into that range. If False (default), the "
+            "range is widened to include the component's own current value, so outliers are not pulled back "
+            "towards their neighbors. [bool]",
+            "simple": False,
+        },
+    )
+    gdcluster_mean_error_fallback: float = field(
+        default=1.0,
+        metadata={
+            "description": "Fallback line-center uncertainty (in channels) used for phase 3 (gdcluster) "
+            "refitting when a component's fitted mean uncertainty is missing, zero or not finite. [float]",
+            "simple": False,
+        },
+    )
+    gdcluster_mean_error_cap: Optional[float] = field(
+        default=None,
+        metadata={
+            "description": "Optional upper limit (in channels) on the line-center uncertainty used for matching in "
+            "phase 3 (gdcluster) refitting. The lmfit error of blended components can be several channels, which "
+            "makes matching permissive. None (default): no cap. [float]",
+            "simple": False,
+        },
+    )
+    gdcluster_max_iterations: int = field(
+        default=1,
+        metadata={
+            "description": "Maximum number of passes of phase 3 (gdcluster) refitting. The Liu & Du 2025 method "
+            "is a single pass (default). Each further pass refits only the spectra with a neighbor (within "
+            "'gdcluster_neighbor_radius') whose fit changed in the previous pass, and stops early when no fit "
+            "changed. Each pass reads the fits as they were at its start. The weak, wide prior is only inserted "
+            "in the first pass. [int]",
+            "simple": False,
+        },
+    )
+    gdcluster_insert_weak_wide_prior: bool = field(
+        default=False,
+        metadata={
+            "description": "Insert a weak, wide Gaussian prior component before phase 3 (gdcluster) refitting so "
+            "that a broad, shallow component is not missed. Recommended for pervasive HI emission, not for CO. "
+            "[bool]",
+            "simple": True,
+        },
+    )
+    gdcluster_weak_wide_prior_amp_max_factor: float = field(
+        default=0.3,
+        metadata={
+            "description": "Factor multiplying 'snr * rms_noise' to get the upper amplitude bound of the weak, "
+            "wide Gaussian prior used in phase 3 (gdcluster) refitting (only used if "
+            "'gdcluster_insert_weak_wide_prior=True'). The lower bound is 'snr_fit * rms_noise', below which "
+            "GaussPy+'s quality control removes any component, so the factor must exceed 'snr_fit / snr' (0.5 "
+            "with the default snr_fit) or no prior is inserted. [float]",
+            "simple": False,
+        },
+    )
+    gdcluster_weak_wide_prior_fwhm_min_factor: float = field(
+        default=4.0,
+        metadata={
+            "description": "Factor multiplying 'min_fwhm' to get the lower FWHM bound (in channels) of the weak, "
+            "wide Gaussian prior used in phase 3 (gdcluster) refitting (only used if "
+            "'gdcluster_insert_weak_wide_prior=True'). Warm HI has FWHM of about 20 km/s or more, so set this "
+            "from your channel width. [float]",
+            "simple": False,
+        },
+    )
