@@ -44,6 +44,29 @@ poetry run pytest     # run the test suite
 
 You can find an example decomposition run with ``GaussPy+`` in the [tutorials](tutorials) directory: the scripts `step_1-training_set--grs.py` to `step_7-finalize--grs.py` walk through the full pipeline (training set creation, training, preparation, decomposition, spatially coherent refitting, and finalization) on the GRS test field. All individual steps can also be run via the Jupyter notebook [Tutorial_example-GRS.ipynb](tutorials/Tutorial_example-GRS.ipynb).
 
+### Pipeline template
+
+To run the whole pipeline on your own cube from one notebook, copy [pipeline_template.ipynb](tutorials/pipeline_template.ipynb) and edit its configuration cell (cube, output directory, number of CPUs, refitting parameters). It covers training set, training, preparation, decomposition, both refitting phases, optionally phase 3, finalization and maps in velocity units; no ``gausspy+.ini`` is needed. As set up it runs on the GRS test field in ``data/``:
+
+```bash
+poetry install --with dev,notebooks
+poetry run jupyter lab tutorials/pipeline_template.ipynb
+```
+
+``gausspyplus.processing.component_arrays.components_to_arrays`` returns the number of components and their amplitudes, velocities and velocity dispersions per pixel, from any decomposition pickle.
+
+### Phase 3 of the spatially coherent refitting (GDCluster, opt-in)
+
+Phase 3 implements the consensus-driven, per-component refit of Liu & Du 2025 ([ApJ 994, 76](https://doi.org/10.3847/1538-4357/ae0b5f)). Phases 1 and 2 only refit flagged spectra and keep the new fit if it is better. Phase 3 refits **every** spectrum against the components of its spatial neighbours, keeping a component if enough neighbours share it, with no accept/reject step. It is off by default and writes a separate ``..._sf-p3.pickle``, leaving the output of phases 1 and 2 untouched.
+
+```python
+sp = SpatialFitting(path_to_pickle_file=prepared_pickle, path_to_decomp_file=phase_2_pickle)
+sp.gdcluster_neighbor_radius = 4.2  # in pixels, required; the paper uses twice the beam FWHM
+sp.spatial_fitting_gdcluster()
+```
+
+Alternatively set ``refit_gdcluster = True`` on the phase 2 run. Other parameters (``gdcluster_*``) are described in ``gausspyplus/definitions/definitions.py``, and the deviations from the paper in ``gausspyplus/spatial_fitting/gdcluster.py``. ``gdcluster_min_comp`` (default 6) is an absolute number of neighbours: on oversampled cubes with many pixels inside the radius it is a weak requirement and phase 3 tends to add components, so compare the result with phase 2 before using it.
+
 The Jupyter notebook [Tutorial_decompose_single_spectrum.ipynb](tutorials/Tutorial_decompose_single_spectrum.ipynb) illustrates the functionality of ``GaussPy+`` and allows users to play around with the different parameter settings to determine their effects on the decomposition.
 
 ### Some advice for decomposition runs with GaussPy+
@@ -66,7 +89,7 @@ We tested the default settings of ``GaussPy+`` on different spectral cubes of CO
 
 * If you run ``GaussPy+`` on HI datasets we recommend to set the ``refit_broad`` and ``refit_blended`` parameters to ``False`` (see Sect. 3.2.2.2 and 3.2.2.3 in [Riener et al. 2019](https://arxiv.org/abs/1906.10506)).
 
-* By default, the first phase of the spatially coherent refitting will only consider unflagged neighboring fit solutions. In case all neighboring fit solutions get flagged or unflagged neighboring fit solutions do not yield an improvement in the fit, it can be beneficial to consider also flagged neighboring fit solutions for the refitting. If the ``use_all_neighors`` parameter (default: ``False``) is set to 'True' in the spatial refitting, flagged neighbors are used as refit solutions in case the refit was not possible with fit solutions from unflagged neighbors. See Appendix A.3 in Riener+ 2020a for more details.
+* By default, the first phase of the spatially coherent refitting will only consider unflagged neighboring fit solutions. In case all neighboring fit solutions get flagged or unflagged neighboring fit solutions do not yield an improvement in the fit, it can be beneficial to consider also flagged neighboring fit solutions for the refitting. If the ``use_all_neighors`` parameter (spelled like this in the code; default: ``False``) is set to 'True' in the spatial refitting, flagged neighbors are used as refit solutions in case the refit was not possible with fit solutions from unflagged neighbors. See Appendix A.3 in Riener+ 2020a for more details.
 
 * A maximum number of fit components per spectrum can be enforced with the ``max_ncomps`` parameter (default value: ``None``). This can be useful in case the spectrum contains instrumental artefacts, for example amplified noise oscillations in interferometric observations. It can also be useful in cases where an upper limit or maximum expected number of fit components can be predicted well and the fit solutions of ``GaussPy+`` show clear signs of overfitting. If ``max_ncomps`` is set and the total number of fit components exceeds this limit, ``GaussPy+`` will iteratively remove Gaussian components with the lowest integrated area until the total number of fit components is equal to ``max_ncomps``. We recommend to use this parameter with caution as it might lead to problems in the fitting.
 

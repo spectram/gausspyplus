@@ -59,7 +59,7 @@ This interval indicates the regions inferred by ``GaussPy+`` to contain signal p
 
 #### My decomposition results show very high reduced chi-square values. Is that normal or indicative of problems?
 ``GaussPy+`` by default restricts the calculation of the reduced chi-square value to regions inferred to contain signal peaks (see previous question and Sect. 3.2.1 in [Riener et al. 2019](https://arxiv.org/abs/1906.10506)), which can lead to higher values compared to estimates of the reduced chi-square value performed over the full spectrum.
-It is recommended to inspect the FITS maps of reduced chi-square values (``decompose.produce_rchi2_map()``) and check whether there exist regions of elevated reduced chi-square values. If so, users are advised to plot the fitted spectra and check whether all peaks have been fitted correctly and the noise properties are consistent with expectations of Gaussian noise.
+It is recommended to inspect the FITS maps of reduced chi-square values (``Finalize.produce_rchi2_map()``) and check whether there exist regions of elevated reduced chi-square values. If so, users are advised to plot the fitted spectra and check whether all peaks have been fitted correctly and the noise properties are consistent with expectations of Gaussian noise.
 
 #### GaussPy+ is fitting relatively simple high S/N spectra with many small individual components. What is the problem?
 As a first step, it is recommended to set the ``snr`` and ``significance`` parameters to higher values (e.g. ``snr = 5`` and ``significance = 10``), and check whether this already alleviates the problem. Also tweaking some of the advanced parameters in the spatially coherent refitting phases might be able to improve the decomposition results.
@@ -76,7 +76,7 @@ Reducing the number of used cores should lead to a speedup of the preparation st
 Yes. Users can supply the ranges of spectral channels that should or can be masked out with the ``mask_out_ranges`` parameter. For example, for a spectrum with 200 spectral channels in total, ``mask_out_ranges = ([0, 100], [150, 200])`` would mask out the first 100 and the last 50 spectral channels. Note that for the decomposition itself the masked channels get replaced with artificial noise sampled from the estimated rms-noise value.
 
 #### The decomposition is done, how can I retrieve the relevant physical parameters?
-See the ``example_fits_first_component--grs.py`` script in the ``example`` directory for an example of how to produce maps of the mean position, FWHM value, and amplitude value of only the first fit components in the spectra.
+See the ``example_fits_first_component--grs.py`` script in the ``tutorials`` directory for an example of how to produce maps of the mean position, FWHM value, and amplitude value of only the first fit components in the spectra.
 
 #### How can I produce a PPV cube from the decomposition results?
 The finalize module contains a function to easily produce a model PPV cube of the decomposition results (``finalize.make_cube``).
@@ -109,7 +109,7 @@ This strongly depends on the characteristics of the data set. For typical data s
 - if noise values are expected to deviate from Gaussian noise, we recommend to set ``flag_residual`` and ``flag_rchi2`` to ``False``
 
 #### What should I do if I suspect that my noise does not show a Gaussian distribution?
-In case the noise is not Gaussian distributed, we recommend to set the following four parameters to ``False``: ``refit_rchi2``, ``refit_resdiual``, ``flag_residual``, and ``flag_rchi2``.
+In case the noise is not Gaussian distributed, we recommend to set the following four parameters to ``False``: ``refit_rchi2``, ``refit_residual``, ``flag_residual``, and ``flag_rchi2``.
 In addition, we recommend to visually check and verify some of the fit results for individual spectra and the FITS map showing the rms-noise values.
 
 #### Will the decomposition lead to artifacts at the boundaries if I split my spectral cube into individual subcubes?

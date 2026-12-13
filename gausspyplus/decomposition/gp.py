@@ -58,6 +58,7 @@ class GaussianDecomposer(object):
             learning_rate=learning_rate,
             MAD=MAD,
             logger=logger,
+            use_ncpus=self.p["use_ncpus"],
         )
 
     def decompose(

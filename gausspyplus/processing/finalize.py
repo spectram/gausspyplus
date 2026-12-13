@@ -6,6 +6,7 @@ from typing import List, Optional, Tuple, Literal, Union
 import astropy
 import numpy as np
 
+from astropy import units as u
 from astropy.io import fits
 from astropy.table import Table
 from astropy.wcs import WCS
@@ -63,6 +64,9 @@ class Finalize(BaseChecks):
         self.ypos_offset = 0
 
         self.main_beam_efficiency = None
+        #  Defaults so that Finalize also works without a config file.
+        self.use_ncpus = None
+        self.vel_unit = u.km / u.s
 
         self.initialized_state = False
 
@@ -108,6 +112,8 @@ class Finalize(BaseChecks):
         self.check_settings()
         self.initialize()
         sp = SpatialFitting(config_file=self.config_file)
+        if self.use_ncpus is not None:
+            sp.use_ncpus = self.use_ncpus
         if self.dct_params is not None:
             for key, value in self.dct_params.items():
                 try:
