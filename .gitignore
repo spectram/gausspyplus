@@ -66,3 +66,6 @@ distribute-*.tar.gz
 *.log
 *.fits
 *.txt
+
+# outputs of tutorials/pipeline_template.ipynb
+tutorials/pipeline_grs/
