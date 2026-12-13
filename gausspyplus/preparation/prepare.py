@@ -221,7 +221,7 @@ class GaussPyPrepare(SettingsDefault, SettingsPreparation, BaseChecks):
         path_to_file = self.dirpath_pickle / f"{self.filename_in}"
         with open(f"{path_to_file}{suffix}.pickle", "wb") as file:
             pickle.dump(results, file, protocol=2)
-        print("\033[92mFor GaussPyDecompose:\033[0m 'path_to_pickle_file' = '{}'".format(path_to_file))
+        print("\033[92mFor GaussPyDecompose:\033[0m 'path_to_pickle_file' = '{}{}.pickle'".format(path_to_file, suffix))
 
     def prepare_gausspy_pickle(self) -> None:
         say("\npreparing GaussPy cube...", logger=self.logger)

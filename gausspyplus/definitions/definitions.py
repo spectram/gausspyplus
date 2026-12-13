@@ -139,14 +139,14 @@ class SettingsDefault:
         default=1.0,
         metadata={
             "description": "Required minimum value for FWHM values of fitted Gaussian components specified in "
-            "fractions of channels. [float]",
+            "channels (may be fractional). [float]",
             "simple": False,
         },
     )
     max_fwhm: Optional[float] = field(
         default=None,
         metadata={
-            "description": "Enforced maximum value for FWHM parameter specified in fractions of channels. "
+            "description": "Enforced maximum value for FWHM parameter specified in channels (may be fractional). "
             "Use with caution! Can lead to artifacts in the fitting. [float]",
             "simple": False,
         },
@@ -274,7 +274,7 @@ class SettingsDefault:
         default=None,
         metadata={
             "description": "Mask out ranges in the spectrum; specified as a list of tuples [(low1, upp1), ..., "
-            "(lowN, uppN)]",
+            "(lowN, uppN)], in channel indices",
             "simple": False,
         },
     )
@@ -329,11 +329,42 @@ class SettingsTraining:
             "simple": False,
         },
     )
-    params_from_data: bool = field(default=True, metadata={"description": " [True/False]", "simple": False})
-    alpha1_initial: Optional[float] = field(default=None, metadata={"description": " [float]", "simple": False})
-    alpha2_initial: Optional[float] = field(default=None, metadata={"description": " [float]", "simple": False})
-    snr_thresh: Optional[float] = field(default=None, metadata={"description": " [float]", "simple": False})
-    snr2_thresh: Optional[float] = field(default=None, metadata={"description": " [float]", "simple": False})
+    params_from_data: bool = field(
+        default=True,
+        metadata={"description": "Currently not used; kept for old config files [True/False]", "simple": False},
+    )
+    alpha1_initial: Optional[float] = field(
+        default=None,
+        metadata={
+            "description": "Initial value of the first smoothing parameter for training, in channels. "
+            "Defaults to 3.0. [float]",
+            "simple": False,
+        },
+    )
+    alpha2_initial: Optional[float] = field(
+        default=None,
+        metadata={
+            "description": "Initial value of the second smoothing parameter for two-phase training, in channels. "
+            "Defaults to 6.0. [float]",
+            "simple": False,
+        },
+    )
+    snr_thresh: Optional[float] = field(
+        default=None,
+        metadata={
+            "description": "Signal-to-noise threshold used in training for the original spectrum. "
+            "Defaults to 'snr'. [float]",
+            "simple": False,
+        },
+    )
+    snr2_thresh: Optional[float] = field(
+        default=None,
+        metadata={
+            "description": "Signal-to-noise threshold used in training for the second derivative of the spectrum. "
+            "Defaults to 'snr'. [float]",
+            "simple": False,
+        },
+    )
 
 
 @dataclass
@@ -395,12 +426,12 @@ class SettingsDecomposition:
     )
     alpha1: Optional[float] = field(
         default=None,
-        metadata={"description": "First smoothing parameter [float]", "simple": True},
+        metadata={"description": "First smoothing parameter, in channels [float]", "simple": True},
     )
     alpha2: Optional[float] = field(
         default=None,
         metadata={
-            "description": "Second smoothing parameter (only used if 'two_phase_decomposition = True') [float]",
+            "description": "Second smoothing parameter, in channels (only used if 'two_phase_decomposition = True') [float]",
             "simple": True,
         },
     )
@@ -560,14 +591,14 @@ class SettingsSpatialFitting:
     mean_separation: float = field(
         default=2.0,
         metadata={
-            "description": "Maximum difference in offset positions of fit components for grouping. [float]",
+            "description": "Maximum difference in offset positions of fit components for grouping, in channels. [float]",
             "simple": True,
         },
     )
     fwhm_separation: float = field(
         default=4.0,
         metadata={
-            "description": "Maximum difference in FWHM values of fit components for grouping. [float]",
+            "description": "Maximum difference in FWHM values of fit components for grouping, in channels. [float]",
             "simple": True,
         },
     )

@@ -4,6 +4,13 @@
 
 A major modernization and restructuring of the package, based on the extensive refactoring work by Manuel Riener (2021–2023) and continued in this fork. Decomposition results are consistent with v0.2: the full pipeline was validated against the v0.2 code on the GRS test fields (identical component counts; fit parameters agree to numerical precision; see the compatibility notes below for the two intentional behavior changes).
 
+### Usability fixes
+
+* Fixed an ``UnboundLocalError`` in the negative-residual refit that blanked some spectra (they were returned as ``None``).
+* ``use_ncpus`` is now honoured by training and by ``Finalize.finalize_dct``; unset, training uses 75% of the CPUs (was all of them) like the other stages. ``Finalize`` also works without a config file.
+* ``GaussPyTraining.training()`` returns the trained ``(alpha1, alpha2)``.
+* New ``processing.component_arrays.components_to_arrays`` and a one-notebook pipeline template, ``tutorials/pipeline_template.ipynb``.
+
 ### Package restructuring (breaking change: import paths)
 
 The flat module layout was reorganized into subpackages. Users need to update their imports:
