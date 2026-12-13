@@ -47,6 +47,7 @@ class GaussPyTraining(SettingsDefault, SettingsTraining, BaseChecks):
         decomposer = gp.GaussianDecomposer()
 
         decomposer.load_training_data(self.path_to_training_set)
+        decomposer.set("use_ncpus", self.use_ncpus)
         decomposer.set("SNR_thresh", self.snr if self.snr_thresh is None else self.snr_thresh)
         decomposer.set("SNR2_thresh", self.snr if self.snr2_thresh is None else self.snr2_thresh)
 
