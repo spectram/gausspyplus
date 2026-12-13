@@ -1,5 +1,6 @@
 import functools
 from pathlib import Path
+from typing import Optional, Tuple
 
 from gausspyplus.definitions.config_file import get_values_from_config_file
 from gausspyplus.decomposition import gp as gp
@@ -30,7 +31,15 @@ class GaussPyTraining(SettingsDefault, SettingsTraining, BaseChecks):
             method="g+_training",
         )
 
-    def training(self):
+    def training(self) -> Tuple[float, Optional[float]]:
+        """Train the AGD smoothing parameters on 'path_to_training_set'.
+
+        Returns
+        -------
+        alpha1, alpha2 : The trained smoothing parameters ('alpha2' is None for a one-phase decomposition). They
+            are the values to set as 'GaussPyDecompose.alpha1' and '.alpha2'.
+
+        """
         self.raise_exception_if_attribute_is_none("path_to_training_set")
         self.set_attribute_if_none("alpha1_initial", 3.0, show_warning=True)
         self.set_attribute_if_none("alpha2_initial", 6.0, show_warning=True)
@@ -39,7 +48,7 @@ class GaussPyTraining(SettingsDefault, SettingsTraining, BaseChecks):
             verbose=self.verbose,
             logger=self.logger,
         )
-        self._gausspy_train_alpha()
+        return self._gausspy_train_alpha()
 
     def _gausspy_train_alpha(self):
         say(f"Using training set: {self.path_to_training_set}", logger=self.logger)
@@ -62,3 +71,4 @@ class GaussPyTraining(SettingsDefault, SettingsTraining, BaseChecks):
         else:
             decomposer.set("phase", "one")
             decomposer.train(alpha1_initial=self.alpha1_initial, logger=self.logger)
+        return decomposer.p["alpha1"], decomposer.p["alpha2"]

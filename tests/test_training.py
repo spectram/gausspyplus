@@ -100,6 +100,9 @@ def test_training_stage_uses_use_ncpus(monkeypatch, tmp_path):
     training.path_to_training_set = path
     training.log_output, training.verbose = False, False
     training.use_ncpus = 2
-    training.training()
+    alpha1, alpha2 = training.training()
+
+    #  the trained values are returned (issue #17)
+    assert (alpha1, alpha2) == (training.alpha1_initial, training.alpha2_initial)
 
     assert pool_sizes and set(pool_sizes) == {2}
