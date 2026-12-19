@@ -97,7 +97,9 @@ class Finalize(BaseChecks):
         if "header" in self.pickled_data.keys():
             self.header = correct_header(self.pickled_data["header"])
             self.wcs = WCS(self.header)
-            self.velocity_increment = (self.wcs.wcs.cdelt[2] * self.wcs.wcs.cunit[2]).to(self.vel_unit).value
+            #  channel width: CDELT3 is negative for a descending velocity axis, but widths, intensities and their
+            #  errors are not; centroids get the sign from the WCS (issue #18)
+            self.velocity_increment = abs((self.wcs.wcs.cdelt[2] * self.wcs.wcs.cunit[2]).to(self.vel_unit).value)
             self.to_unit = (self.wcs.wcs.cunit[2]).to(self.vel_unit)
         if "location" in self.pickled_data.keys():
             self.location = self.pickled_data["location"]
@@ -611,13 +613,13 @@ class Finalize(BaseChecks):
 
         if mode == "main_component":
             comment = "Fit component with highest amplitude per spectrum."
-            filename = "{}_main.fits".format(self.filename, self.suffix)
+            filename = "{}_main.fits".format(self.filename)
         elif mode == "integrated_intensity":
             comment = "Integrated intensity of fit component at VLSR position."
-            filename = "{}_int_tot.fits".format(self.filename, self.suffix)
+            filename = "{}_int_tot.fits".format(self.filename)
         elif mode == "full_decomposition":
             comment = "Recreated dataset from fit components."
-            filename = "{}_decomp.fits".format(self.filename, self.suffix)
+            filename = "{}_decomp.fits".format(self.filename)
 
         comments = ["GaussPy+ decomposition results:"]
         comments.append(comment)
