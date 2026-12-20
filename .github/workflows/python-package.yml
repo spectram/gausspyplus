@@ -8,7 +8,8 @@ on:
   push:
     branches: [ "refactor" ]
   pull_request:
-    branches: [ "refactor" ]
+    #  phase3-gdcluster: for pull requests stacked on the phase 3 one
+    branches: [ "refactor", "phase3-gdcluster" ]
 
 jobs:
   build:

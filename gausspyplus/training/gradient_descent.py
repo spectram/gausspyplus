@@ -108,6 +108,7 @@ def objective_function(
     amps=None,
     verbose=False,
     plot=False,
+    use_ncpus=None,
 ):
 
     #  Collect the function arguments explicitly; harvesting them via inspect.currentframe() breaks on
@@ -133,7 +134,8 @@ def objective_function(
     mp_params = iter([values | {"j": j} for j in range(len(training_data["data_list"]))])
 
     # Multiprocessing code
-    ncpus = multiprocessing.cpu_count()
+    #  Same default as the other stages: 75% of the machine.
+    ncpus = max(1, int(0.75 * multiprocessing.cpu_count())) if use_ncpus is None else use_ncpus
     p = multiprocessing.Pool(ncpus, init_worker)
     if verbose:
         print("N CPUs: ", ncpus)
@@ -191,8 +193,10 @@ def train(
     SNR_thresh=5.0,
     verbose=False,
     logger=False,
+    use_ncpus=None,
 ):
     """
+    use_ncpus = number of processes per objective evaluation (default: 75% of all CPUs)
     alpha1_initial =
     alpha2_initial =
     iterations =
@@ -260,6 +264,7 @@ def train(
             alpha2_c,
             training_data,
             phase=phase,
+            use_ncpus=use_ncpus,
             data=data,
             errors=errors,
             means=means,
@@ -279,6 +284,7 @@ def train(
             alpha2_c,
             training_data,
             phase=phase,
+            use_ncpus=use_ncpus,
             data=data,
             errors=errors,
             means=means,
@@ -301,6 +307,7 @@ def train(
                 alpha2_r,
                 training_data,
                 phase=phase,
+                use_ncpus=use_ncpus,
                 data=data,
                 errors=errors,
                 means=means,
@@ -317,6 +324,7 @@ def train(
                 alpha2_l,
                 training_data,
                 phase=phase,
+                use_ncpus=use_ncpus,
                 data=data,
                 errors=errors,
                 means=means,

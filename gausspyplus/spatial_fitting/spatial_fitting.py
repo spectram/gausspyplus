@@ -221,7 +221,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
              \t flagged if FWHM of broadest component in spectrum is:
              \t >= {(self.fwhm_factor, self.fwhm_factor_refit)[refit]} times the FWHM of second broadest component
              \t or
-             \t >= {(self.fwhm_factor, self.fwhm_factor_refit)[refit]} times any FWHM in >= {self.broad_neighbor_fraction:.0%} of its neigbors
+             \t >= {(self.fwhm_factor, self.fwhm_factor_refit)[refit]} times any FWHM in >= {self.broad_neighbor_fraction:.0%} of its neighbors
              - High reduced chi2 values (> {(self.rchi2_limit, self.rchi2_limit_refit)[refit]}): {(self.flag_rchi2, self.refit_rchi2)[refit]}
              - Non-Gaussian distributed residuals: {(self.flag_residual, self.refit_residual)[refit]}
              - Differing number of components: {(self.flag_ncomps, self.refit_ncomps)[refit]}"""

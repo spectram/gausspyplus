@@ -1,7 +1,10 @@
 """pytest tests for the training stage (gradient descent for the AGD smoothing parameters)."""
+import pickle
+
 import numpy as np
 
 from gausspyplus.training import gradient_descent
+from gausspyplus.training.training import GaussPyTraining
 
 
 def _make_training_data(n_spectra=3, n_channels=200):
@@ -71,3 +74,35 @@ def test_train_convergence_logic():
     )
     assert np.isfinite(alpha1) and np.isfinite(alpha2)
     assert abs(alpha1 - 2.5) < 1.0
+
+
+def test_training_stage_uses_use_ncpus(monkeypatch, tmp_path):
+    """GaussPyTraining.use_ncpus reaches the pool opened for each objective evaluation (issue #17)."""
+    pool_sizes = []
+
+    class FakePool:
+        def __init__(self, processes, initializer=None):
+            pool_sizes.append(processes)
+
+        def map(self, func, params):
+            #  (N correct, N guessed, N true) with a perfect score, so the gradient is zero
+            return [(1, 1, 1) for _ in params]
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(gradient_descent.multiprocessing, "Pool", FakePool)
+    path = tmp_path / "training_set.pickle"
+    with open(path, "wb") as file:
+        pickle.dump(_make_training_data(), file)
+
+    training = GaussPyTraining()
+    training.path_to_training_set = path
+    training.log_output, training.verbose = False, False
+    training.use_ncpus = 2
+    alpha1, alpha2 = training.training()
+
+    #  the trained values are returned (issue #17)
+    assert (alpha1, alpha2) == (training.alpha1_initial, training.alpha2_initial)
+
+    assert pool_sizes and set(pool_sizes) == {2}
