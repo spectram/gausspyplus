@@ -2,6 +2,7 @@ import itertools
 import os
 import pickle
 import textwrap
+from dataclasses import fields
 from pathlib import Path
 from typing import Dict, Optional, List, Tuple, Union, Callable
 
@@ -39,16 +40,34 @@ from gausspyplus.spatial_fitting.grouping import (
     determine_average_values,
 )
 from gausspyplus.utils.misc import remove_elements_at_indices
+from gausspyplus.spatial_fitting.gdcluster import get_neighbors_within_radius, weak_wide_prior_is_feasible
 from gausspyplus.spatial_fitting.ndimage_functions import (
     weighted_median,
     number_of_component_jumps,
     broad_components,
 )
 from gausspyplus.utils.output import set_up_logger, say, make_pretty_header
-from gausspyplus.definitions.definitions import SettingsDefault, SettingsSpatialFitting
+from gausspyplus.definitions.definitions import SettingsDefault, SettingsSpatialFitting, SettingsGDCluster
 
 
-class SpatialFitting(SettingsDefault, SettingsSpatialFitting, BaseChecks):
+#  Keys of a refit's result that replace the stored fit; shared by all three phases so their output files agree.
+FIT_RESULT_KEYS = [
+    "amplitudes_fit",
+    "fwhms_fit",
+    "means_fit",
+    "amplitudes_fit_err",
+    "fwhms_fit_err",
+    "means_fit_err",
+    "best_fit_rchi2",
+    "best_fit_aicc",
+    "N_components",
+    "pvalue",
+    "N_neg_res_peak",
+    "N_blended",
+]
+
+
+class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster, BaseChecks):
     def __init__(
         self,
         path_to_pickle_file: Optional[Union[str, Path]] = None,
@@ -56,7 +75,8 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, BaseChecks):
         fin_filename: Optional[Union[str, Path]] = None,
         config_file: Union[str, Path] = "",
     ):
-        """Class implementing the two phases of spatially coherent refitting discussed in Riener+ 2019."""
+        """Class implementing the two phases of spatially coherent refitting discussed in Riener+ 2019, plus the
+        opt-in phase 3 (GDCluster-style consensus refitting, Liu & Du 2025, ApJ 994, 76)."""
         self.path_to_pickle_file = path_to_pickle_file
         self.path_to_decomp_file = path_to_decomp_file
         self.dirpath_gpy = None
@@ -69,6 +89,11 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, BaseChecks):
 
         if config_file:
             get_values_from_config_file(self, config_file, config_key="spatial fitting")
+            #  Phase 3 (gdcluster) settings live in their own config section so 'gausspy+.ini' files stay
+            #  organized by pipeline stage; 'optional=True' keeps this backwards compatible with config files
+            #  generated before phase 3 existed, which have no '[phase 3]' section at all. 'include_defaults=False'
+            #  keeps '[DEFAULT]' from overwriting values that '[spatial fitting]' set.
+            get_values_from_config_file(self, config_file, config_key="phase 3", optional=True, include_defaults=False)
 
     def _check_settings(self) -> None:
         """Check user settings and raise error messages or apply corrections."""
@@ -140,6 +165,8 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, BaseChecks):
 
         self.n_indices = len(self.decomposition["index_fit"])
 
+        #  Each run counts its own refits; phase 3 keeps the input's counts (see 'spatial_fitting_gdcluster').
+        self._refit_iteration_input = self.decomposition.get("refit_iteration")
         self.decomposition["refit_iteration"] = [0] * self.n_indices
 
         self.neighbor_indices = np.array([None] * self.n_indices)
@@ -242,8 +269,344 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, BaseChecks):
         if self.phase_two:
             self.list_n_refit.append([self.length])
             self._check_continuity()
+            if self.refit_gdcluster:
+                self._run_phase_3_after_phase_2()
         else:
             self._determine_spectra_for_refitting()
+
+    def _run_phase_3_after_phase_2(self) -> None:
+        """Run phase 3 (gdcluster) on the phase 2 output just written, as part of the pipeline.
+
+        Called at the end of ``spatial_fitting(continuity=True)`` when ``refit_gdcluster`` is True. Phase 3 runs on
+        a fresh ``SpatialFitting`` instance with the same settings, so the phase 2 output file is its input and is
+        never overwritten; the result is written to '..._sf-p3<suffix>.pickle'.
+        """
+        path_phase_2 = os.path.join(self.decomp_dirname, f"{self.fin_filename}.pickle")
+        if not os.path.exists(path_phase_2):
+            say(
+                f"\nWARNING: 'refit_gdcluster' is True, but there is no phase 2 output '{path_phase_2}' "
+                "(e.g. 'only_print_flags' is set); phase 3 is skipped.",
+                logger=self.logger,
+            )
+            return
+        phase_3 = SpatialFitting(path_to_pickle_file=self.path_to_pickle_file, path_to_decomp_file=path_phase_2)
+        for settings_class in (SettingsDefault, SettingsSpatialFitting, SettingsGDCluster):
+            for settings_field in fields(settings_class):
+                setattr(phase_3, settings_field.name, getattr(self, settings_field.name))
+        phase_3.dirpath_gpy = self.dirpath_gpy
+        phase_3.pixel_range = self.pixel_range
+        phase_3.spatial_fitting_gdcluster()
+
+    #
+    #  --- Phase 3: GDCluster-style consensus refitting (Liu & Du 2025, ApJ 994, 76) ---
+    #
+
+    def _check_settings_gdcluster(self) -> None:
+        """Check user settings for phase 3 (gdcluster) refitting and raise/apply corrections."""
+        self.raise_exception_if_attribute_is_none("path_to_pickle_file")
+        self.raise_exception_if_attribute_is_none("path_to_decomp_file")
+        self.decomp_dirname = os.path.dirname(self.path_to_decomp_file)
+        self.file = os.path.basename(self.path_to_decomp_file)
+        self.filename, self.file_extension = os.path.splitext(self.file)
+        self.set_attribute_if_none("dirpath_gpy", os.path.dirname(self.decomp_dirname))
+        self.raise_exception_if_attribute_is_none(
+            "gdcluster_neighbor_radius",
+            error_message="You need to set 'gdcluster_neighbor_radius' (in pixels; e.g. twice the beam FWHM "
+            "converted to pixels) to use 'spatial_fitting_gdcluster'.",
+        )
+        if self.gdcluster_neighbor_radius < 1:
+            raise ValueError(
+                f"'gdcluster_neighbor_radius' = {self.gdcluster_neighbor_radius} pixels is below 1: no spectrum "
+                "would have a neighbour and phase 3 would change nothing."
+            )
+        if self.gdcluster_max_iterations < 1:
+            raise ValueError(f"'gdcluster_max_iterations' must be at least 1 (is {self.gdcluster_max_iterations}).")
+        if self.fin_filename is None:
+            #  Matches the phase 1/2 convention (_check_settings above): strip whichever prior
+            #  phase suffix the input decomp file carries, so phase 3 output is always named
+            #  '..._sf-p3', regardless of whether it was chained off phase 1, phase 2, or the raw
+            #  decompose output.
+            stem = self.filename.replace("_sf-p1", "").replace("_sf-p2", "").replace("_sf-p3", "")
+            self.fin_filename = f"{stem}_sf-p3{self.suffix or ''}"
+
+    def _flag_counts_for_reporting(self) -> Dict[str, int]:
+        """Snapshot the standard gpy+ flag counts (same criteria/config toggles phases 1/2 use).
+
+        Reuses ``determine_spectra_for_flagging`` unmodified; phase 3 does not use these flags to
+        decide who to refit (unlike phases 1/2, it refits every valid spectrum unconditionally),
+        only to report before/after statistics in the same style.
+        """
+        self.determine_spectra_for_flagging()
+        return {
+            "blended": int(self.mask_blended.sum()),
+            "neg_res_peak": int(self.mask_neg_res_peak.sum()),
+            "broad": int(self.mask_broad_flagged.sum()),
+            "broad_limit": int(self.mask_broad_limit.sum()),
+            "rchi2": int(self.mask_rchi2_flagged.sum()),
+            "residual": int(self.mask_residual.sum()),
+            "ncomps": int(self.mask_ncomps.sum()),
+        }
+
+    @staticmethod
+    def _format_flag_counts(counts: Dict[str, int], max_fwhm: float, deltas: Optional[Dict[str, int]] = None) -> str:
+        """Format flag counts in the same 'N spectra w/ ...' style phases 1/2 print.
+
+        :param deltas: If given, appends '(+N)'/'(-N)' after each count, showing the change
+            relative to a previous snapshot from ``_flag_counts_for_reporting``.
+        """
+
+        def fmt(key: str) -> str:
+            if deltas is None:
+                return str(counts[key])
+            delta = deltas[key]
+            return f"{counts[key]} ({'+' if delta >= 0 else ''}{delta})"
+
+        return textwrap.dedent(
+            f"""
+            - {fmt('blended')} spectra w/ blended components
+            - {fmt('neg_res_peak')} spectra w/ negative residual feature
+            - {fmt('broad')} spectra w/ broad feature
+            \t (info: {fmt('broad_limit')} spectra w/ a FWHM > {int(max_fwhm)} channels)
+            - {fmt('rchi2')} spectra w/ high rchi2 value
+            - {fmt('residual')} spectra w/ residual not passing normality test
+            - {fmt('ncomps')} spectra w/ differing number of components"""
+        )
+
+    def _store_fit_results(self, index: int, fit_results: Dict) -> None:
+        """Replace the stored fit of spectrum ``index`` with an accepted refit (all phases)."""
+        self.decomposition["refit_iteration"][index] += 1
+        for key in FIT_RESULT_KEYS:
+            self.decomposition[key][index] = fit_results[key]
+
+    def _gdcluster_fit_changed(self, index: int, fit_results: Dict) -> bool:
+        """Whether a phase 3 refit changed the stored fit beyond floating-point noise (``np.allclose`` defaults)."""
+        if fit_results["N_components"] != self.decomposition["N_components"][index]:
+            return True
+
+        def sorted_params(amps, fwhms, means):
+            params = np.array([amps or [], fwhms or [], means or []], dtype=float)
+            return params[:, np.argsort(params[2])] if params.size else params
+
+        old = sorted_params(*(self.decomposition[key][index] for key in ["amplitudes_fit", "fwhms_fit", "means_fit"]))
+        new = sorted_params(*(fit_results[key] for key in ["amplitudes_fit", "fwhms_fit", "means_fit"]))
+        return not np.allclose(old, new)
+
+    def _indices_with_changed_neighbors(self, indices: np.ndarray, changed_indices: List[int]) -> np.ndarray:
+        """Those of ``indices`` with at least one neighbour (within ``gdcluster_neighbor_radius``) in ``changed_indices``."""
+        changed = set(changed_indices)
+        return np.array(
+            [
+                index
+                for index in indices
+                if changed.intersection(
+                    get_neighbors_within_radius(
+                        location=self.location[index], shape=self.shape, radius=self.gdcluster_neighbor_radius
+                    ).tolist()
+                )
+            ],
+            dtype=int,
+        )
+
+    def spatial_fitting_gdcluster(self, mask: Optional[np.ndarray] = None) -> None:
+        """Phase 3 of the spatially coherent refitting: GDCluster-style consensus refinement.
+
+        Opt-in and complementary to phases 1/2 (``spatial_fitting``): implements the
+        fit-refinement method of Liu & Du 2025 (ApJ 994, 76), Sect. 2.2. See
+        ``gausspyplus/spatial_fitting/gdcluster.py`` for the full algorithm and every deviation
+        from the paper. Unlike phases 1/2, every valid spectrum is refit unconditionally against
+        its spatial neighbors' fitted components -- there is no flag/AICc accept-reject gate
+        (except one guardrail against worsened negative residuals; see ``gdcluster.py``).
+
+        Because there is no accept-reject gate, gdcluster naturally changes the standard gpy+
+        flag statistics phases 1/2 track (e.g. it is expected to introduce more blended
+        components, since it can add neighbor-consensus components that overlap). Rather than
+        gate on these flags, this method reports the exact before/after change for every one of
+        the standard flag categories (blended, negative residual, broad, high rchi2, non-Gaussian
+        residual, differing component count -- same config toggles and criteria as phases 1/2,
+        via ``determine_spectra_for_flagging``), plus, independent of the 'flag_rchi2' toggle,
+        how many refit spectra had their reduced chi-square and AICc increase vs. decrease.
+
+        Writes results to a new ``<...>_sf-p3<suffix>.pickle`` file (never overwrites phase 1/2
+        output) using the same decomposition dictionary keys phases 1/2 already write, so the
+        result is a normal decomposition pickle that ``Finalize`` can consume like any other. Two
+        extra keys, 'best_fit_aicc_pre_p3' and 'best_fit_rchi2_pre_p3', hold each spectrum's values
+        from before phase 3, to find the spectra whose fit got statistically worse;
+        'refit_iteration_pre_p3' keeps the input's refit counts, since 'refit_iteration' is reset
+        and counts phase 3's refits only.
+
+        How it is started: with ``refit_gdcluster = True`` (default False) phase 3 runs automatically at the end of
+        ``spatial_fitting(continuity=True)`` (phase 2), on phase 2's output. An explicit call of this method runs
+        phase 3 on ``path_to_decomp_file`` whatever ``refit_gdcluster`` is set to, with a warning if it is False.
+
+        :param mask: Optional boolean array (flattened, same length/order as ``index_fit``) to
+            restrict phase 3 to a sub-region, e.g. for testing. Combined with ``self.pixel_range``
+            if that is also set.
+        """
+        self._check_settings_gdcluster()
+        self._initialize()
+        self.phase_two = False  # 'determine_spectra_for_flagging' expects this attribute to exist
+
+        if self.log_output:
+            self.logger = set_up_logger(self.dirpath_gpy, self.filename, method="g+_spatial_refitting_p3")
+        else:
+            self.logger = False
+        say(message=make_pretty_header("Spatial refitting - Phase 3 (GDCluster)"), logger=self.logger)
+        say(
+            "\nFlag categories tracked for reporting (phase 3 refits every valid spectrum "
+            "regardless of these flags; they are not used to select who gets refit):",
+            logger=self.logger,
+        )
+        say(self._info_text(refit=False), logger=self.logger)
+
+        if not self.refit_gdcluster:
+            say(
+                "\nWARNING: 'refit_gdcluster' is False, but 'spatial_fitting_gdcluster()' was called explicitly; "
+                "running phase 3 anyway. With 'refit_gdcluster = True', phase 3 runs automatically after phase 2.",
+                logger=self.logger,
+            )
+
+        n_neighbors_interior = get_neighbors_within_radius(
+            location=(int(np.ceil(self.gdcluster_neighbor_radius)),) * 2,
+            shape=(2 * int(np.ceil(self.gdcluster_neighbor_radius)) + 1,) * 2,
+            radius=self.gdcluster_neighbor_radius,
+        ).size
+        if n_neighbors_interior < self.gdcluster_min_comp:
+            say(
+                f"\nWARNING: with 'gdcluster_neighbor_radius' = {self.gdcluster_neighbor_radius} pixels a spectrum has "
+                f"at most {n_neighbors_interior} neighbours, fewer than 'gdcluster_min_comp' = "
+                f"{self.gdcluster_min_comp}: every component lacks support and phase 3 changes nothing.",
+                logger=self.logger,
+            )
+
+        if self.gdcluster_insert_weak_wide_prior and not weak_wide_prior_is_feasible(
+            snr=self.snr,
+            snr_fit=self.decomposition["improve_fit_settings"].snr_fit,
+            amp_max_factor=self.gdcluster_weak_wide_prior_amp_max_factor,
+        ):
+            say(
+                "\nWARNING: 'gdcluster_insert_weak_wide_prior' is set, but the prior's amplitude cap "
+                f"('gdcluster_weak_wide_prior_amp_max_factor' * snr = "
+                f"{self.gdcluster_weak_wide_prior_amp_max_factor * self.snr:.2f} rms) is not above 'snr_fit' "
+                f"({self.decomposition['improve_fit_settings'].snr_fit:.2f} rms), below which every component is "
+                "removed. No prior is inserted.",
+                logger=self.logger,
+            )
+
+        mask_all = np.array([0 if x is None else 1 for x in self.decomposition["N_components"]]).astype(bool)
+        if mask is not None:
+            mask_all &= np.asarray(mask, dtype=bool)
+        if self.pixel_range is not None:
+            #  Not 'nan_mask': that also flags spectra with 0 components, which phase 3 can add components to.
+            y_range, x_range = self.pixel_range["y"], self.pixel_range["x"]
+            mask_all &= np.array(
+                [y_range[0] <= y < y_range[1] and x_range[0] <= x < x_range[1] for y, x in self.location]
+            )
+
+        indices_selected = np.array(self.decomposition["index_fit"])[mask_all]
+        self.indices_refit = indices_selected
+        self.locations_refit = np.take(np.array(self.location), self.indices_refit, axis=0)
+
+        #  Per-spectrum record of the fit quality before phase 3 (review S8): phase 3 always accepts its refit, so
+        #  this lets users find (and revert) the spectra whose AICc or rchi2 got worse. Values of the input file;
+        #  None for spectra without a fit.
+        self.decomposition["best_fit_aicc_pre_p3"] = list(self.decomposition["best_fit_aicc"])
+        self.decomposition["best_fit_rchi2_pre_p3"] = list(self.decomposition["best_fit_rchi2"])
+        #  'refit_iteration' counts phase 3's own refits (as each phase counts its own); the input's counts are
+        #  kept here (None if the input has none, e.g. a raw decomposition).
+        self.decomposition["refit_iteration_pre_p3"] = self._refit_iteration_input
+
+        before_counts = self._flag_counts_for_reporting()
+        say(
+            "\nFlags before phase 3 (GDCluster) refitting:" + self._format_flag_counts(before_counts, self.max_fwhm),
+            logger=self.logger,
+        )
+
+        #  Each pass reads a frozen snapshot of the decomposition (results are written back only after the pass),
+        #  so the outcome does not depend on 'use_ncpus' or on the order in which spectra are refit. Pass 1 refits
+        #  every selected spectrum; each later pass refits only selected spectra with a neighbour (within the
+        #  radius) whose fit changed in the pass before. The weak, wide prior is inserted in pass 1 only.
+        changed_indices: List[int] = []
+        for iteration in range(self.gdcluster_max_iterations):
+            self._gdcluster_pass = iteration + 1
+            if iteration > 0:
+                self.indices_refit = self._indices_with_changed_neighbors(indices_selected, changed_indices)
+                self.locations_refit = np.take(np.array(self.location), self.indices_refit, axis=0)
+                if self.indices_refit.size == 0:
+                    break
+            say(
+                f"\nstart gdcluster refit pass #{iteration + 1} ({self.indices_refit.size} spectra)...",
+                logger=self.logger,
+            )
+
+            import gausspyplus.parallel_processing.parallel_processing
+
+            gausspyplus.parallel_processing.parallel_processing.init([self.indices_refit, [self]])
+            results_list = gausspyplus.parallel_processing.parallel_processing.func(
+                use_ncpus=self.use_ncpus, function="refit_gdcluster"
+            )
+
+            count_selected, count_refitted, count_thin = 0, 0, 0
+            changed_indices = []
+            n_rchi2_increased = n_rchi2_decreased = 0
+            n_aicc_increased = n_aicc_decreased = 0
+
+            for item in results_list:
+                if not isinstance(item, list):
+                    say(f"Error during gdcluster refit: {item}", logger=self.logger)
+                    continue
+                index, fit_results, available_neighbors, is_refit_attempted = item
+                if len(available_neighbors) < self.gdcluster_min_comp:
+                    count_thin += 1
+                if is_refit_attempted:
+                    count_selected += 1
+                if fit_results is not None:
+                    old_rchi2 = self.decomposition["best_fit_rchi2"][index]
+                    old_aicc = self.decomposition["best_fit_aicc"][index]
+                    if old_rchi2 is not None:
+                        if fit_results["best_fit_rchi2"] > old_rchi2:
+                            n_rchi2_increased += 1
+                        elif fit_results["best_fit_rchi2"] < old_rchi2:
+                            n_rchi2_decreased += 1
+                    if old_aicc is not None:
+                        if fit_results["best_fit_aicc"] > old_aicc:
+                            n_aicc_increased += 1
+                        elif fit_results["best_fit_aicc"] < old_aicc:
+                            n_aicc_decreased += 1
+
+                    count_refitted += 1
+                    if self._gdcluster_fit_changed(index, fit_results):
+                        changed_indices.append(index)
+                    self._store_fit_results(index, fit_results)
+
+            refit_percent = 0 if count_selected == 0 else count_refitted / count_selected
+            say(
+                textwrap.dedent(
+                    f"""
+                    Results of gdcluster refit pass #{iteration + 1}:
+                    {count_thin} spectra had fewer available neighbors than 'gdcluster_min_comp' = {self.gdcluster_min_comp}
+                    Tried to refit {count_selected} spectra
+                    Successfully refitted {count_refitted} spectra ({refit_percent:.2%}), of which {len(changed_indices)} changed
+
+                    Of the {count_refitted} successfully refit spectra (independent of the 'flag_rchi2' toggle):
+                    - reduced chi-square increased for {n_rchi2_increased}, decreased for {n_rchi2_decreased}
+                    - AICc increased for {n_aicc_increased}, decreased for {n_aicc_decreased}
+                    ***"""
+                ),
+                logger=self.logger,
+            )
+
+            if not changed_indices:
+                break
+
+        after_counts = self._flag_counts_for_reporting()
+        deltas = {key: after_counts[key] - before_counts[key] for key in before_counts}
+        say(
+            "\nFlags after phase 3 (GDCluster) refitting (change from before in parentheses):"
+            + self._format_flag_counts(after_counts, self.max_fwhm, deltas=deltas),
+            logger=self.logger,
+        )
+
+        self._save_final_results()
 
     def _define_mask(
         self,
@@ -536,21 +899,6 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, BaseChecks):
         #  reset the mask for spectra selected for refitting
         self.mask_refitted = np.zeros(self.n_indices)
 
-        keys = [
-            "amplitudes_fit",
-            "fwhms_fit",
-            "means_fit",
-            "amplitudes_fit_err",
-            "fwhms_fit_err",
-            "means_fit_err",
-            "best_fit_rchi2",
-            "best_fit_aicc",
-            "N_components",
-            "pvalue",
-            "N_neg_res_peak",
-            "N_blended",
-        ]
-
         count_selected, count_refitted = 0, 0
 
         #  collect results of the multiprocessing routine
@@ -566,10 +914,8 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, BaseChecks):
             self.neighbor_indices[index] = indices_neighbors
             if fit_results is not None:
                 count_refitted += 1
-                self.decomposition["refit_iteration"][index] += 1
                 self.mask_refitted[index] = 1
-                for key in keys:
-                    self.decomposition[key][index] = fit_results[key]
+                self._store_fit_results(index, fit_results)
 
         #  print statistics of the refitting iteration to the terminal
 
@@ -1347,6 +1693,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, BaseChecks):
         spectrum: Spectrum,
         fit_components: Dict,
         params_only: bool = False,
+        search_residual_peaks: bool = True,
     ) -> Dict:
         """Perform a new Gaussian decomposition with updated initial guesses.
 
@@ -1354,6 +1701,8 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, BaseChecks):
         :param fit_components: Dictionary containing information about new initial guesses for fit components.
         :param params_only: If set to `True`, the returned dictionary of the fit results will only contain information
         about the amplitudes, FWHM values and mean positions of the fitted components.
+        :param search_residual_peaks: If `True` (phases 1/2), try adding components at significant residual peaks
+        after the fit. Phase 3 sets it to `False`, so its component set stays the one chosen by neighbour consensus.
         :return: Dictionary containing information about the fit results.
         """
 
@@ -1381,7 +1730,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, BaseChecks):
         #  check for unfit residual peaks
         #  TODO: set fitted_residual_peaks to input offset positions??
         fitted_residual_peaks = []
-        new_fit = True
+        new_fit = search_residual_peaks
 
         while new_fit:
             model, fitted_residual_peaks = check_for_peaks_in_residual(

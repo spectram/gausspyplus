@@ -457,6 +457,11 @@ def get_best_fit_model(
                 params_errs=params_errs,
                 settings=settings_improve_fit,
                 quality_control=quality_control,
+                #  Keep the caller's bounds for the refit after a quality-control removal; without them
+                #  the refit silently fell back to lmfit's default bounds (the spatial refitting phases
+                #  pass neighbour-derived bounds here).
+                params_min=params_min,
+                params_max=params_max,
             )
 
     model.parameters = params_fit
