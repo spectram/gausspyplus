@@ -6,6 +6,7 @@ A major modernization and restructuring of the package, based on the extensive r
 
 ### Usability fixes
 
+* ``max_ncomps``: components already rejected by another quality check now count towards the limit, so no extra component is removed. Results change only if ``max_ncomps`` was set.
 * Fixed an ``UnboundLocalError`` in the negative-residual refit that blanked some spectra (they were returned as ``None``).
 * ``use_ncpus`` is now honoured by training and by ``Finalize.finalize_dct``; unset, training uses 75% of the CPUs (was all of them) like the other stages. ``Finalize`` also works without a config file.
 * ``GaussPyTraining.training()`` returns the trained ``(alpha1, alpha2)``.
