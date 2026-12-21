@@ -897,7 +897,8 @@ def spectral_smoothing(
     # cube = SpectralCube(data=data, wcs=wcs, header=header)
 
     fwhm_factor = np.sqrt(8 * np.log(2))
-    pixel_scale = wcs.wcs.cdelt[2] * wcs.wcs.cunit[2]
+    #  channel width: CDELT3 is negative for a descending velocity axis, but the kernel width has to be positive
+    pixel_scale = abs(wcs.wcs.cdelt[2]) * wcs.wcs.cunit[2]
 
     if target_resolution is None:
         target_resolution = 2 * current_resolution
@@ -1302,7 +1303,8 @@ def _get_moment_map(
     header.update(wcs.to_header())
 
     bunit = u.Unit("")
-    velocity_bin = wcs.wcs.cdelt[2]
+    #  channel width: CDELT3 is negative for a descending velocity axis, which would flip the sign of moment 0
+    velocity_bin = abs(wcs.wcs.cdelt[2])
     spectral_channels = get_spectral_axis(header=header, to_unit=vel_unit)
 
     moment_data = np.zeros(data.shape[1:])

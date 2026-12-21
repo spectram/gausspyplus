@@ -6,6 +6,7 @@ A major modernization and restructuring of the package, based on the extensive r
 
 ### Usability fixes
 
+* Cubes with a descending velocity axis (negative ``CDELT3``): ``moment_map(order=0)`` no longer returns the wrong sign, and ``spectral_smoothing`` (and with it moment masking) no longer raises ``KernelSizeError``. Moment 0 maps made from such cubes with earlier versions have the opposite sign and should be remade.
 * Fixed an ``UnboundLocalError`` in the negative-residual refit that blanked some spectra (they were returned as ``None``).
 * ``use_ncpus`` is now honoured by training and by ``Finalize.finalize_dct``; unset, training uses 75% of the CPUs (was all of them) like the other stages. ``Finalize`` also works without a config file.
 * ``GaussPyTraining.training()`` returns the trained ``(alpha1, alpha2)``.
