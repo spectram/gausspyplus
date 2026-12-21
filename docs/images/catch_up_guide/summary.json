@@ -1,0 +1,143 @@
+{
+ "field": "30 x 30 cutout",
+ "alphas": [
+  2.58,
+  5.14
+ ],
+ "ncpus": 6,
+ "stages": {
+  "decompose": {
+   "spectra": 900,
+   "components": 2081,
+   "spectra without a component": 19,
+   "mean step in N between adjacent pixels": 0.625,
+   "mean rchi2 of fitted spectra": 1.167,
+   "flag blended": 118,
+   "flag negative residual": 48,
+   "flag broad": 271,
+   "flag residual not normal": 116,
+   "flag number of components": 61
+  },
+  "phase 1": {
+   "spectra": 900,
+   "components": 2067,
+   "spectra without a component": 19,
+   "mean step in N between adjacent pixels": 0.508,
+   "mean rchi2 of fitted spectra": 1.178,
+   "flag blended": 30,
+   "flag negative residual": 2,
+   "flag broad": 176,
+   "flag residual not normal": 104,
+   "flag number of components": 33
+  },
+  "phase 2": {
+   "spectra": 900,
+   "components": 2083,
+   "spectra without a component": 18,
+   "mean step in N between adjacent pixels": 0.473,
+   "mean rchi2 of fitted spectra": 1.172,
+   "flag blended": 33,
+   "flag negative residual": 2,
+   "flag broad": 187,
+   "flag residual not normal": 106,
+   "flag number of components": 30
+  },
+  "phase 3": {
+   "spectra": 900,
+   "components": 2594,
+   "spectra without a component": 13,
+   "mean step in N between adjacent pixels": 0.617,
+   "mean rchi2 of fitted spectra": 1.131,
+   "flag blended": 172,
+   "flag negative residual": 0,
+   "flag broad": 238,
+   "flag residual not normal": 107,
+   "flag number of components": 35
+  }
+ },
+ "components AGD only": 1376,
+ "rows in final table": 2083,
+ "one spectrum": {
+  "pixel (y, x) in cutout": [
+   8,
+   7
+  ],
+  "components AGD only": 1,
+  "components improved": 4,
+  "rms": 0.133
+ },
+ "refit examples": {
+  "phase 1": {
+   "pixel (y, x) in cutout": [
+    3,
+    19
+   ],
+   "before": 4,
+   "after": 2,
+   "median of the 8 neighbours": 2.0
+  },
+  "phase 2": {
+   "pixel (y, x) in cutout": [
+    5,
+    22
+   ],
+   "before": 1,
+   "after": 3,
+   "median of the 8 neighbours": 3.0
+  }
+ },
+ "parameter study": [
+  {
+   "setting": "defaults",
+   "decompose": 272,
+   "phase 2": 264
+  },
+  {
+   "setting": "snr = 5",
+   "decompose": 165,
+   "phase 2": 165
+  },
+  {
+   "setting": "snr = 2",
+   "decompose": 301,
+   "phase 2": 295
+  },
+  {
+   "setting": "significance = 10",
+   "decompose": 157,
+   "phase 2": 156
+  },
+  {
+   "setting": "significance = 3",
+   "decompose": 362,
+   "phase 2": 363
+  },
+  {
+   "setting": "alpha1, alpha2 doubled",
+   "decompose": 274,
+   "phase 2": 264
+  },
+  {
+   "setting": "improve_fitting = False",
+   "decompose": 181
+  },
+  {
+   "setting": "refit_broad, refit_blended = False",
+   "decompose": 255,
+   "phase 2": 258
+  },
+  {
+   "setting": "min_fwhm = 5",
+   "decompose": 232,
+   "phase 2": 230
+  },
+  {
+   "setting": "max_ncomps = 2",
+   "decompose": 193,
+   "phase 2": 194
+  }
+ ],
+ "seconds": {
+  "finalize": 0.5
+ }
+}
