@@ -6,6 +6,7 @@ import pytest
 from gausspyplus.decomposition.agd_decomposer import AGD
 from gausspyplus.decomposition.decompose import GaussPyDecompose
 from gausspyplus.decomposition.gaussian_functions import multi_component_gaussian_model
+from gausspyplus.spatial_fitting.spatial_fitting import SpatialFitting
 
 from .gdcluster_synthetic import RMS, make_spatial_fitting
 
@@ -58,3 +59,24 @@ def test_phase_1_negative_residual_without_significant_feature():
     sp = make_spatial_fitting((1, 1), {(0, 0): BAD_FIT})
 
     assert refit_interval_residual(sp) == [0, 99]
+
+
+@pytest.mark.parametrize("check_settings", ["_check_settings", "_check_settings_gdcluster"])
+def test_flags_follow_refit_settings(check_settings):
+    sp = SpatialFitting("prepared.pickle", "gpy_decomposed/decomposed.pickle")
+    sp.phase_two, sp.gdcluster_neighbor_radius = False, 2
+    sp.refit_broad = sp.refit_blended = False
+    sp.refit_residual, sp.flag_residual = False, True  # an explicit value is kept
+    getattr(sp, check_settings)()
+
+    flags = {name: getattr(sp, f"flag_{name}") for name in ["blended", "neg_res_peak", "broad", "rchi2", "residual"]}
+    assert flags == {"blended": False, "neg_res_peak": True, "broad": False, "rchi2": False, "residual": True}
+
+
+def test_flag_ncomps_does_not_follow_refit_ncomps():
+    """Until phase 1 can work without 'flag_ncomps' (open question on #28), it has to be switched off explicitly."""
+    sp = SpatialFitting("prepared.pickle", "gpy_decomposed/decomposed.pickle")
+    sp.phase_two, sp.refit_ncomps = False, False
+    sp._check_settings()
+
+    assert sp.flag_ncomps is True
