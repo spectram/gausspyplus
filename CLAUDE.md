@@ -97,11 +97,14 @@ refit_iteration goldens updated); `split_params` deliberately kept over `np.spli
   decomposition files' '*_fit' keys — changing any of these would break compatibility with previously generated
   pickle files.
 
-**Tier 4 — deferred science/algorithm questions (document, don't block release):**
-- `decomposition/agd_decomposer.py:66` — derivative normalization (`np.diff(gauss2, 2) / dv**2`?).
-- `decomposition/fit_quality_checks.py:174` — provenance of `separation_factor = 0.8493218` (likely the component-separation criterion from Riener+ 2019; document rather than change).
-- Bootstrapped parameter errors (`gaussian_functions.py:95`, `gp_plus.py:57`), median vs mean grouping (`spatial_fitting/grouping.py:216`), training-set rchi2 limits (`training_set.py:53, 257`), `perform_final_fit=False` in training (`gradient_descent.py:87`).
-- Recomputation caching in the spatial refit loop (`spatial_fitting.py:613, 619, 1497`) — performance only.
+**Tier 4 — science/algorithm questions: DOCUMENTED 2026-12 (#5).** Explained in place (and in `docs/FAQ.md` where users
+meet them); no behaviour changed. Answered: derivative normalization (already `1/dv**n`), `separation_factor`
+(= 1/sqrt(2 ln 2), Riener+ 2019 Sect. 3.2.2.3), `perform_final_fit=False` in training (the score uses the initial
+guesses only), recomputation in the spatial refit loop (performance only; cacheable per iteration, not per run).
+Still open:
+- Bootstrapped parameter errors where LMFIT gives none (stored as 0).
+- Median instead of mean when grouping neighboring fit solutions (the mean follows the paper).
+- Origin of the training-set `rchi2_limit = 1.5`, and whether to add a lower limit.
 
 **Tier 5 — test debt:**
 - `tests/integration_test.py:15` — stale intermediate pickles can mask failures across test ordering; add per-test cleanup/fixtures.

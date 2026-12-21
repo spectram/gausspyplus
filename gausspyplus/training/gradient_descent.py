@@ -83,7 +83,9 @@ def single_training_example(kwargs):
         plot=kwargs["plot"],
         verbose=kwargs["verbose"],
         SNR_thresh=kwargs["SNR_thresh"],
-        perform_final_fit=False,  # TODO: Does it make sense to set perform_final_fit to False here?
+        # Training scores the initial guesses, not the final fit (Lindner+ 2015, Sect. 2.3 and Eq. 9). Only
+        # 'initial_parameters' is used below, which the final fit does not change, so running it would only cost time.
+        perform_final_fit=False,
         phase=kwargs["phase"],
         SNR2_thresh=kwargs["SNR2_thresh"],
     )

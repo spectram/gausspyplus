@@ -63,7 +63,9 @@ def _determine_derivatives(
     xx2 = np.arange(2 * gauss_dn + 1) - gauss_dn
     gauss2 = np.exp(-(xx2**2) / 2 / gauss_sigma**2)
     gauss2 = gauss2 / np.sum(gauss2)
-    # TODO: Should the following two lines be `np.diff(gauss2, 2) / dv**2`?
+    # Two successive first differences, each divided by dv, are the same as `np.diff(gauss2, 2) / dv**2`, so the n-th
+    # derivative kernel is scaled by 1 / dv**n throughout. Riener+ 2019 (Sect. 2.1) describes the smoothing with a
+    # Gaussian kernel, but not this discretisation.
     gauss2 = np.diff(gauss2) / dv
     gauss2 = np.diff(gauss2) / dv
     gauss4 = np.diff(gauss2, 2) / dv**2

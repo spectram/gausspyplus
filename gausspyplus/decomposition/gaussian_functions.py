@@ -86,14 +86,12 @@ def vals_vec_from_lmfit(lmfit_params):
 
 
 def errs_vec_from_lmfit(lmfit_params):
-    """Return Python list of parameter uncertainties from LMFIT Parameters object."""
-    # if (sys.version_info >= (3, 0)):
-    #     errs = [value.stderr for value in list(lmfit_params.values())]
-    # else:
-    #     errs = [value.stderr for value in lmfit_params.values()]
-    # # TODO: estimate errors via bootstrapping instead of setting them to zero
-    # errs = [0 if err is None else err for err in errs]
-    # return errs
+    """Return Python list of parameter uncertainties from LMFIT Parameters object.
+
+    The uncertainties are the standard errors LMFIT derives from the covariance matrix. LMFIT returns `None` if it
+    could not estimate them; this is stored as 0, so an uncertainty of 0 means 'not determined' and not 'exact'.
+    Estimating the missing values by bootstrapping is an open question; Riener+ 2019 does not discuss it.
+    """
     return [0 if value.stderr is None else value.stderr for value in lmfit_params.values()]
 
 

@@ -956,13 +956,14 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         :return: Selection of valid neighboring spectra.
         """
 
-        # TODO: Compute this once in the beginning, so it does not get recomputed all the time?
+        # valid_indices and indices_flagged are recomputed for every refitted spectrum, which costs time but does not
+        # affect the results. They only change between refitting iterations, so they could be computed once per
+        # iteration, but not once at the beginning: N_components, the flags, and indices_refit are updated each time.
         # Here we select all indices of spectra that are not NaN and have fit components
         valid_indices = np.array(self.decomposition["index_fit"])[np.flatnonzero(self.decomposition["N_components"])]
         if not include_flagged:
             # Whether to exclude all flagged neighboring spectra as well that were not selected for refitting
             indices_flagged = (
-                # TODO: Compute this somewhere else so it does not get recomputed all the time?
                 np.array(self.decomposition["index_fit"])[self.count_flags.astype(bool)]
                 if self.exclude_flagged
                 else self.indices_refit
@@ -1850,7 +1851,8 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
             "n_centroids": n_centroids,
         }
 
-    # TODO: Check if this can be a cached property? w_1 and w_2 change so this could be a problem for a cached property
+    # Deliberately not a cached property: w_1 and w_2 are reset from weight_factor at the start of each run, so a cached
+    # value would be outdated if weight_factor is changed between runs of the same instance.
     @property
     def weights(self):
         weights = dict.fromkeys(
