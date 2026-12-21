@@ -50,6 +50,11 @@ The `example` directory was renamed to `tutorials`; documentation files moved to
 * Decomposing dictionaries in the plain GaussPy format (without an `"index"` key) raised a `KeyError`.
 * Constructing `plotting.Figure()` without the `max_rows_per_figure` argument was broken (a dead `cached_property` clashed with the dataclass field of the same name).
 * Replaced APIs removed from numpy/scipy (`np.float`, `np.int`, `np.in1d`, `scipy.ndimage.filters`).
+* Behaviour of v0.2 that the restructuring had lost (issue #28); results change slightly for this reason:
+  * Decomposition counts a negative residual feature only if it also passes the ``significance`` limit, not just the S/N limit, so phase 1 no longer tries needless refits of noise dips.
+  * Phase 1 replaces only the fit components at a negative residual feature instead of the whole spectrum.
+  * ``flag_blended``, ``flag_neg_res_peak``, ``flag_broad``, ``flag_rchi2`` and ``flag_residual`` follow their ``refit_*`` setting unless they are set (``flag_ncomps`` does not).
+  * With several negative residual features in a spectrum, every alternative fit is compared, not only the last.
 
 ### Changed
 
