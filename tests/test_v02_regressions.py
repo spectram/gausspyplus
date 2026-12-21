@@ -3,9 +3,12 @@
 import numpy as np
 import pytest
 
+from gausspyplus.decomposition import gp_plus
 from gausspyplus.decomposition.agd_decomposer import AGD
 from gausspyplus.decomposition.decompose import GaussPyDecompose
 from gausspyplus.decomposition.gaussian_functions import multi_component_gaussian_model
+from gausspyplus.definitions.model import Model
+from gausspyplus.definitions.spectrum import Spectrum
 from gausspyplus.spatial_fitting.spatial_fitting import SpatialFitting
 
 from .gdcluster_synthetic import RMS, make_spatial_fitting
@@ -19,6 +22,14 @@ def improve_fit_settings():
     settings = decompose.fitting
     settings.max_amp = 20.0
     return settings
+
+
+def make_model(components_in_data, components_in_fit):
+    """Noise-free spectrum with an (imperfect) fit; components are (amp, fwhm, mean)."""
+    data = multi_component_gaussian_model(*np.array(components_in_data, dtype=float).T, CHANNELS)
+    model = Model(spectrum=Spectrum(intensity_values=data, channels=CHANNELS, rms_noise=RMS))
+    model.parameters = [float(value) for parameter in zip(*components_in_fit) for value in parameter]
+    return model
 
 
 @pytest.mark.parametrize("dip_width, n_expected", [(1, 0), (4, 1)])
@@ -80,3 +91,32 @@ def test_flag_ncomps_does_not_follow_refit_ncomps():
     sp._check_settings()
 
     assert sp.flag_ncomps is True
+
+
+#  Two double peaks, each fitted by one broad component. The feature at channel 140 is the stronger one and is
+#  therefore tried last.
+TWO_DOUBLE_PEAKS = [(2.0, 6.0, 54.0), (2.0, 6.0, 66.0), (3.0, 6.0, 134.0), (3.0, 6.0, 146.0)]
+ONE_COMPONENT_EACH = [(1.6, 20.0, 60.0), (2.4, 20.0, 140.0)]
+
+
+def test_every_negative_residual_feature_is_tried():
+    model = make_model(TWO_DOUBLE_PEAKS, ONE_COMPONENT_EACH)
+
+    result = gp_plus.check_for_negative_residual(model=model, settings_improve_fit=improve_fit_settings())
+
+    assert sorted(result.means) == pytest.approx([54.0, 66.0, 134.0, 146.0], abs=0.1)
+
+
+def test_better_alternative_survives_a_later_rejected_one(monkeypatch):
+    """The first feature is improved, the second one is not: the improvement must be kept."""
+    model = make_model(TWO_DOUBLE_PEAKS, ONE_COMPONENT_EACH)
+    replace = gp_plus._replace_gaussian_with_two_new_ones
+
+    def replace_first_feature_only(**kwargs):
+        return replace(**kwargs) if kwargs["offset"] < 100 else [0.5, 20.0, 180.0]  # a much worse fit
+
+    monkeypatch.setattr(gp_plus, "_replace_gaussian_with_two_new_ones", replace_first_feature_only)
+    result = gp_plus.check_for_negative_residual(model=model, settings_improve_fit=improve_fit_settings())
+
+    assert result.n_components == 3
+    assert result.aicc < make_model(TWO_DOUBLE_PEAKS, ONE_COMPONENT_EACH).aicc

@@ -557,8 +557,8 @@ def check_for_negative_residual(
     if get_idx and sorted_parameters.size == 0:
         return None
 
-    #  Stays None if no feature can be attributed to a fit component (nothing to replace).
-    new_model = None
+    #  Each alternative is compared with the best fit so far, so an improvement for one feature is kept when the
+    #  alternative for a later feature is rejected.
     for amp, fwhm, offset in zip(*np.split(sorted_parameters, 3)):
         idx_low, idx_up = get_slice_indices_for_interval(interval_center=offset, interval_half_width=fwhm)
         exclude_idx = _check_which_gaussian_contains_feature(
@@ -586,9 +586,8 @@ def check_for_negative_residual(
             params_fit=params_fit,
             settings_improve_fit=settings_improve_fit,
         )
-    if new_model is None:
-        return model
-    return choose_better_model_based_on_aicc(old_model=model, new_model=new_model)
+        model = choose_better_model_based_on_aicc(old_model=model, new_model=new_model)
+    return model
 
 
 def _try_fit_with_new_components(model: Model, settings_improve_fit: SettingsImproveFit, exclude_idx: int) -> Model:
