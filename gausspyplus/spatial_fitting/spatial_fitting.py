@@ -1288,14 +1288,16 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
             settings_improve_fit = self.decomposition["improve_fit_settings"]
 
             #  TODO: What if multiple negative residual features occur in one spectrum?
+            model = Model(
+                spectrum=Spectrum(
+                    intensity_values=intensity_values,
+                    channels=self.channels,
+                    rms_noise=rms,
+                )
+            )
+            model.parameters = amps + fwhms + means
             idx = check_for_negative_residual(
-                model=Model(
-                    spectrum=Spectrum(
-                        intensity_values=intensity_values,
-                        channels=self.channels,
-                        rms_noise=rms,
-                    )
-                ),
+                model=model,
                 settings_improve_fit=settings_improve_fit,
                 get_idx=True,
             )

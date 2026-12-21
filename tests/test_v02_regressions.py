@@ -7,7 +7,7 @@ from gausspyplus.decomposition.agd_decomposer import AGD
 from gausspyplus.decomposition.decompose import GaussPyDecompose
 from gausspyplus.decomposition.gaussian_functions import multi_component_gaussian_model
 
-from .gdcluster_synthetic import RMS
+from .gdcluster_synthetic import RMS, make_spatial_fitting
 
 CHANNELS = np.arange(200)
 
@@ -33,3 +33,28 @@ def test_decompose_counts_only_significant_negative_residuals(dip_width, n_expec
 
     assert result["N_components"] == 1
     assert result["N_neg_res_peak"] == n_expected
+
+
+#  Pixel (0, 0) has a double peak fitted by one broad component, which leaves a negative residual at channel 30, and
+#  a well fitted component at channel 80.
+DOUBLE_PEAK = [(2.0, 6.0, 24.0), (2.0, 6.0, 36.0), (2.0, 5.0, 80.0)]
+BAD_FIT = [(1.6, 20.0, 30.0), (2.0, 5.0, 80.0)]
+
+
+def refit_interval_residual(sp):
+    amps, fwhms, means = (sp.decomposition[f"{key}_fit"][0] for key in ("amplitudes", "fwhms", "means"))
+    return sp._get_refit_interval(sp.data[0], RMS, amps, fwhms, means, flag="residual")
+
+
+def test_phase_1_locates_negative_residual():
+    """Only the interval of the component that causes the negative residual is replaced, not the whole spectrum."""
+    sp = make_spatial_fitting((1, 1), {(0, 0): DOUBLE_PEAK}, {(0, 0): BAD_FIT})
+
+    assert refit_interval_residual(sp) == [10.0, 50.0]
+
+
+def test_phase_1_negative_residual_without_significant_feature():
+    """Files decomposed before the count used the significance can flag a spectrum that has no significant feature."""
+    sp = make_spatial_fitting((1, 1), {(0, 0): BAD_FIT})
+
+    assert refit_interval_residual(sp) == [0, 99]
