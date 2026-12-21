@@ -103,7 +103,7 @@ refit_iteration goldens updated); `split_params` deliberately kept over `np.spli
 - Bootstrapped parameter errors (`gaussian_functions.py:95`, `gp_plus.py:57`), median vs mean grouping (`spatial_fitting/grouping.py:216`), training-set rchi2 limits (`training_set.py:53, 257`), `perform_final_fit=False` in training (`gradient_descent.py:87`).
 - Recomputation caching in the spatial refit loop (`spatial_fitting.py:613, 619, 1497`) — performance only.
 
-**Tier 5 — test debt:**
-- `tests/integration_test.py:15` — stale intermediate pickles can mask failures across test ordering; add per-test cleanup/fixtures.
-- No test covers the training stage (relevant to the Tier-1 numpy 2.x ragged-array risk).
-- Untested `n_max_comps` decomposition round (`integration_test.py:135`), `refit_iteration` semantics (`integration_test.py:163-167`, `test_workflow.py:200`).
+**Tier 5 — test debt: RESOLVED 2026-12 (#6).** Golden-value tests take each pipeline stage from the fixtures in
+`tests/conftest.py` (built lazily in a temporary directory), so the suite runs in any order; CI shuffles it
+(`pytest --random-order-bucket=global`). `max_ncomps` (the TODO's "n_max_comps"), the meaning of
+`refit_iteration` and training on ragged component lists are tested. New tests must not depend on files another test wrote.

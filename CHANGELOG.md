@@ -11,6 +11,7 @@ A major modernization and restructuring of the package, based on the extensive r
 * ``use_ncpus`` is now honoured by training and by ``Finalize.finalize_dct``; unset, training uses 75% of the CPUs (was all of them) like the other stages. ``Finalize`` also works without a config file.
 * ``GaussPyTraining.training()`` returns the trained ``(alpha1, alpha2)``.
 * New ``processing.component_arrays.components_to_arrays`` and a one-notebook pipeline template, ``tutorials/pipeline_template.ipynb``.
+* ``max_ncomps``: components already rejected by another quality check now count towards the limit, so no extra component is removed. Results change only if ``max_ncomps`` was set.
 
 ### Package restructuring (breaking change: import paths)
 

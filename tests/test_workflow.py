@@ -1,15 +1,10 @@
-"""pytest tests for module prepare.py"""
-import os
+"""Golden values of the pipeline on the 5x5 GRS test field (stages: see the fixtures in conftest.py)."""
+
 import pickle
 from pathlib import Path
 
-from astropy.io import fits
-
 import numpy as np
 import pytest
-
-ROOT = Path(os.path.realpath(__file__)).parents[1]
-DATA = fits.getdata(ROOT / "data" / "grs-test_field_5x5.fits")
 
 
 def is_not_none(x):
@@ -27,59 +22,22 @@ def assert_stats_match(expected_values, actual_values, rtol=2e-2):
             assert np.isclose(expected, actual, rtol=rtol), f"{expected=} not within rtol={rtol} of {actual=}"
 
 
-def _remove_old_files():
-    for dirname in ["gpy_prepared", "gpy_decomposed"]:
-        if (path_files := ROOT / "tests" / "test_grs" / dirname).exists():
-            for file in [
-                filepath
-                for filepath in path_files.iterdir()
-                if filepath.is_file() and filepath.stem.startswith("grs-test_field_5x5")
-            ]:
-                file.unlink()
-
-
-def test_prepare_cube():
-    from gausspyplus.preparation.prepare import GaussPyPrepare
-
-    _remove_old_files()
-
-    prepare = GaussPyPrepare()
-    prepare.path_to_file = ROOT / "data" / "grs-test_field_5x5.fits"
-    prepare.dirpath_gpy = ROOT / "tests" / "test_grs"
-    prepare.use_ncpus = 1
-    prepare.log_output = False
-    prepare.verbose = False
-    prepare.prepare_cube()
-    with open(ROOT / "tests" / "test_grs/gpy_prepared/grs-test_field_5x5.pickle", "rb") as pfile:
+def test_prepare_cube(grs_5x5):
+    with open(grs_5x5.prepared, "rb") as pfile:
         data_prepared = pickle.load(pfile)
     expected_values = [
         0.10368931207074261,
         2.5922328017685654,
     ]
     actual_values = [
-        prepare.average_rms,
+        grs_5x5.average_rms,
         np.array(data_prepared["error"]).sum(),
     ]
     assert_stats_match(expected_values, actual_values)
 
 
-def test_decompose_cube_gausspy():
-    from gausspyplus.decomposition.decompose import GaussPyDecompose
-
-    decompose = GaussPyDecompose()
-    decompose.path_to_pickle_file = ROOT / "tests" / "test_grs/gpy_prepared/grs-test_field_5x5.pickle"
-    decompose.alpha1 = 2.58
-    decompose.alpha2 = 5.14
-    decompose.suffix = "_g"
-    decompose.use_ncpus = 1
-    decompose.log_output = False
-    decompose.verbose = False
-    decompose.improve_fitting = False
-    decompose.decompose()
-    with open(
-        ROOT / "tests" / "test_grs/gpy_decomposed/grs-test_field_5x5_g_fit_fin.pickle",
-        "rb",
-    ) as pfile:
+def test_decompose_cube_gausspy(grs_5x5):
+    with open(grs_5x5.decomposed_g, "rb") as pfile:
         data_decomposed = pickle.load(pfile)
 
     expected_values = [
@@ -94,13 +52,7 @@ def test_decompose_cube_gausspy():
     ]
     assert_stats_match(expected_values, actual_values)
 
-    decompose.improve_fitting = True
-    decompose.suffix = "_g+"
-    decompose.decompose()
-    with open(
-        ROOT / "tests" / "test_grs/gpy_decomposed/grs-test_field_5x5_g+_fit_fin.pickle",
-        "rb",
-    ) as pfile:
+    with open(grs_5x5.decomposed, "rb") as pfile:
         data_decomposed_gplus = pickle.load(pfile)
     expected_values = [
         63,
@@ -124,38 +76,11 @@ def test_decompose_cube_gausspy():
     ]
     assert_stats_match(expected_values, actual_values)
 
-    # TODO: test a new decomposition round with n_max_comps
 
-
-def test_spatial_fitting_phase_1():
-    from gausspyplus.spatial_fitting.spatial_fitting import SpatialFitting
-
-    sp = SpatialFitting()
-    sp.path_to_pickle_file = ROOT / "tests" / "test_grs/gpy_prepared/grs-test_field_5x5.pickle"
-    #  Filepath to the pickled dictionary of the decomposition results
-    sp.path_to_decomp_file = ROOT / "tests" / "test_grs/gpy_decomposed/grs-test_field_5x5_g+_fit_fin.pickle"
-    sp.refit_blended = True
-    sp.refit_neg_res_peak = True
-    sp.refit_broad = True
-    sp.flag_residual = True
-    sp.refit_residual = True
-    sp.refit_ncomps = True
-    sp.use_ncpus = 1
-    sp.log_output = True
-    sp.verbose = True
-    sp.spatial_fitting()
-
-    with open(
-        ROOT / "tests" / "test_grs/gpy_decomposed/grs-test_field_5x5_g+_fit_fin_sf-p1.pickle",
-        "rb",
-    ) as pfile:
+def test_spatial_fitting_phase_1(grs_5x5):
+    with open(grs_5x5.phase_1, "rb") as pfile:
         data_spatial_fitted_phase_1 = pickle.load(pfile)
 
-    # TODO: The spatial refitting seems to refit the spectra, because the values are slightly changed; this makes no
-    #  difference to the results but might prolong the whole spatial refitting unnecessarily, because refit_iteration
-    #  is still increased -> it's better in such cases to compare whether the number of components or fit values have
-    #  changed substantially with np.allclose -> if not, the values from the previous iteration should be kept
-    # TODO: check whether refit_iteration tracks the number of how often a spectrum has been refit
     #  Golden values regenerated 2026-07 on numpy 2.2/scipy 1.15/lmfit 1.3; the iterative refit loop amplifies
     #  solver drift, so results differ from the original numpy 1.22/scipy 1.9 stack (was [1078.570, 135.076, 8]).
     #  The fit-error sums and per-spectrum refit_iteration counts flip slightly between BLAS implementations
@@ -169,27 +94,8 @@ def test_spatial_fitting_phase_1():
     assert abs(sum(data_spatial_fitted_phase_1["refit_iteration"]) - 7) <= 2
 
 
-def test_spatial_fitting_phase_2():
-    from gausspyplus.spatial_fitting.spatial_fitting import SpatialFitting
-
-    sp = SpatialFitting()
-    sp.path_to_pickle_file = ROOT / "tests" / "test_grs/gpy_prepared/grs-test_field_5x5.pickle"
-    #  Filepath to the pickled dictionary of the decomposition results
-    sp.path_to_decomp_file = ROOT / "tests" / "test_grs/gpy_decomposed/grs-test_field_5x5_g+_fit_fin_sf-p1.pickle"
-    sp.refit_blended = False
-    sp.refit_neg_res_peak = False
-    sp.refit_broad = False
-    sp.refit_residual = False
-    sp.refit_ncomps = True
-    sp.use_ncpus = 1
-    sp.log_output = True
-    sp.verbose = True
-    sp.spatial_fitting(continuity=True)
-
-    with open(
-        ROOT / "tests" / "test_grs/gpy_decomposed/grs-test_field_5x5_g+_fit_fin_sf-p2.pickle",
-        "rb",
-    ) as pfile:
+def test_spatial_fitting_phase_2(grs_5x5):
+    with open(grs_5x5.phase_2, "rb") as pfile:
         data_spatial_fitted_phase_2 = pickle.load(pfile)
 
     #  Golden values regenerated 2026-07 on numpy 2.2/scipy 1.15/lmfit 1.3 (was [1078.570, 135.076, 0]).
@@ -261,7 +167,7 @@ def test_gdcluster_phase3_never_worsens_negative_residuals(grs_5x5_phase_2):
     assert n_checked > 0  # sanity check that phase 3 actually refit something on this field
 
 
-def test_gdcluster_fin_filename_matches_phase_1_2_convention():
+def test_gdcluster_fin_filename_matches_phase_1_2_convention(grs_5x5):
     """Phase 3's auto-derived output filename must follow the same convention as phases 1/2:
     '<decompose stem>_sf-pN', not '<decompose stem>_sf-p1_sf-p3' / '..._sf-p2_sf-p3'.
 
@@ -271,11 +177,11 @@ def test_gdcluster_fin_filename_matches_phase_1_2_convention():
     """
     from gausspyplus.spatial_fitting.spatial_fitting import SpatialFitting
 
-    decomp_dir = ROOT / "tests" / "test_grs/gpy_decomposed"
+    decomp_dir = grs_5x5.dirpath / "gpy_decomposed"
 
     for input_suffix in ["", "_sf-p1", "_sf-p2"]:
         sp = SpatialFitting()
-        sp.path_to_pickle_file = ROOT / "tests" / "test_grs/gpy_prepared/grs-test_field_5x5.pickle"
+        sp.path_to_pickle_file = grs_5x5.prepared
         sp.path_to_decomp_file = decomp_dir / f"grs-test_field_5x5_g+_fit_fin{input_suffix}.pickle"
         sp.gdcluster_neighbor_radius = 2.5
         sp._check_settings_gdcluster()
@@ -340,14 +246,6 @@ def test_gdcluster_flag_off_no_side_effects(grs_5x5_phase_2):
     data_changed = run_phase_1("grs-test_field_5x5_g+_fit_fin_sf-p1_gdcluster_changed", phase_3_settings_changed)
 
     assert data_default == data_changed
-
-
-if __name__ == "__main__":
-    # test_prepare_cube()
-    test_decompose_cube_gausspy()
-    # test_spatial_fitting_phase_1()
-    # test_spatial_fitting_phase_2()
-    # test_gdcluster_flag_off_no_side_effects()
 
 
 @pytest.mark.parametrize("refit_gdcluster", [False, True])
