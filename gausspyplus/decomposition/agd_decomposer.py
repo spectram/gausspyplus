@@ -10,7 +10,7 @@ from numpy.linalg import lstsq
 from scipy.ndimage import median_filter, convolve
 
 from gausspyplus.definitions.definitions import SettingsImproveFit
-from gausspyplus.decomposition.gp_plus import try_to_improve_fitting
+from gausspyplus.decomposition.gp_plus import check_for_negative_residual, try_to_improve_fitting
 from gausspyplus.definitions.model import Model
 from gausspyplus.plotting.plotting import plot_fit_stages
 from gausspyplus.definitions.spectrum import Spectrum
@@ -383,7 +383,7 @@ def AGD(
                 "best_fit_rchi2": model.rchi2,
                 "best_fit_aicc": model.aicc,
                 "pvalue": model.pvalue,
-                "N_neg_res_peak": model.number_of_negative_residual_peaks(settings_improve_fit.snr_negative),
+                "N_neg_res_peak": check_for_negative_residual(model, settings_improve_fit, get_count=True),
                 "N_blended": model.number_of_blended_components(settings_improve_fit.separation_factor),
                 "log_gplus": model.log_of_successful_refits,
                 "quality_control": model.quality_control,

@@ -112,12 +112,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         self.set_attribute_if_none("dirpath_gpy", os.path.dirname(self.decomp_dirname))
         self.set_attribute_if_none("rchi2_limit_refit", self.rchi2_limit)
         self.set_attribute_if_none("fwhm_factor_refit", self.fwhm_factor)
-        self.set_attribute_if_none("flag_blended", self.refit_blended)
-        self.set_attribute_if_none("flag_neg_res_peak", self.refit_neg_res_peak)
-        self.set_attribute_if_none("flag_rchi2", self.refit_rchi2)
-        self.set_attribute_if_none("flag_residual", self.refit_residual)
-        self.set_attribute_if_none("flag_broad", self.refit_broad)
-        self.set_attribute_if_none("flag_ncomps", self.refit_ncomps)
+        self._set_unspecified_flags()
         self.raise_exception_if_all_attributes_are_none_or_false(
             [
                 "refit_blended",
@@ -128,6 +123,15 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
                 "refit_ncomps",
             ]
         )
+
+    def _set_unspecified_flags(self) -> None:
+        """Let every 'flag_*' setting the user left unset follow its 'refit_*' setting (all phases)."""
+        self.set_attribute_if_none("flag_blended", self.refit_blended)
+        self.set_attribute_if_none("flag_neg_res_peak", self.refit_neg_res_peak)
+        self.set_attribute_if_none("flag_rchi2", self.refit_rchi2)
+        self.set_attribute_if_none("flag_residual", self.refit_residual)
+        self.set_attribute_if_none("flag_broad", self.refit_broad)
+        self.set_attribute_if_none("flag_ncomps", self.refit_ncomps)
         if self.flag_rchi2:
             self.raise_exception_if_attribute_is_none(
                 "rchi2_limit",
@@ -309,6 +313,7 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         self.file = os.path.basename(self.path_to_decomp_file)
         self.filename, self.file_extension = os.path.splitext(self.file)
         self.set_attribute_if_none("dirpath_gpy", os.path.dirname(self.decomp_dirname))
+        self._set_unspecified_flags()
         self.raise_exception_if_attribute_is_none(
             "gdcluster_neighbor_radius",
             error_message="You need to set 'gdcluster_neighbor_radius' (in pixels; e.g. twice the beam FWHM "
@@ -1288,14 +1293,16 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
             settings_improve_fit = self.decomposition["improve_fit_settings"]
 
             #  TODO: What if multiple negative residual features occur in one spectrum?
+            model = Model(
+                spectrum=Spectrum(
+                    intensity_values=intensity_values,
+                    channels=self.channels,
+                    rms_noise=rms,
+                )
+            )
+            model.parameters = amps + fwhms + means
             idx = check_for_negative_residual(
-                model=Model(
-                    spectrum=Spectrum(
-                        intensity_values=intensity_values,
-                        channels=self.channels,
-                        rms_noise=rms,
-                    )
-                ),
+                model=model,
                 settings_improve_fit=settings_improve_fit,
                 get_idx=True,
             )
