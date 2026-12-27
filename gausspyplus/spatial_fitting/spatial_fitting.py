@@ -373,7 +373,11 @@ class SpatialFitting(SettingsDefault, SettingsSpatialFitting, SettingsGDCluster,
         )
 
     def _store_fit_results(self, index: int, fit_results: Dict) -> None:
-        """Replace the stored fit of spectrum ``index`` with an accepted refit (all phases)."""
+        """Replace the stored fit of spectrum ``index`` with an accepted refit (all phases).
+
+        ``decomposition["refit_iteration"][index]`` counts these replacements in the current run only. Zero means the
+        stored fit is that of the input file; rejected refit attempts are not counted.
+        """
         self.decomposition["refit_iteration"][index] += 1
         for key in FIT_RESULT_KEYS:
             self.decomposition[key][index] = fit_results[key]

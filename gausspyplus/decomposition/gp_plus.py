@@ -110,13 +110,13 @@ def _remove_components_above_max_ncomps(
     sort_indices = np.argsort(integrated_intensities)
 
     for index in np.arange(ncomps_fit)[sort_indices]:
+        #  components already rejected by an earlier quality check count towards the limit
+        if ncomps_fit - len(remove_indices) <= ncomps_max:
+            break
         if index in remove_indices:
             continue
         remove_indices.append(index)
         quality_control.append(6)
-        remaining_ncomps = ncomps_fit - len(remove_indices)
-        if remaining_ncomps <= ncomps_max:
-            break
 
     return remove_indices, quality_control
 

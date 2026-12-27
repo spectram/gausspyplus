@@ -1,7 +1,9 @@
 """pytest tests for the training stage (gradient descent for the AGD smoothing parameters)."""
+
 import pickle
 
 import numpy as np
+import pytest
 
 from gausspyplus.training import gradient_descent
 from gausspyplus.training.training import GaussPyTraining
@@ -74,6 +76,36 @@ def test_train_convergence_logic():
     )
     assert np.isfinite(alpha1) and np.isfinite(alpha2)
     assert abs(alpha1 - 2.5) < 1.0
+
+
+def test_objective_function_with_varying_number_of_components():
+    """Training sets are ragged (a different number of components per spectrum), which numpy >= 1.24 refuses to turn
+    into an array implicitly. Run the real objective function, pool included, on such a set."""
+    training_data = _make_training_data(n_spectra=2)
+    x_values = training_data["x_values"]
+    stddev = 12.0 / gradient_descent.CONVERSION_STD_TO_FWHM
+    training_data["data_list"][1] = training_data["data_list"][1] + np.exp(-((x_values - 40.0) ** 2) / (2 * stddev**2))
+    training_data["means"][1] = [40.0, 100.0]
+    training_data["fwhms"][1] = [12.0, 12.0]
+    training_data["amplitudes"][1] = [1.0, 1.0]
+
+    cost = gradient_descent.objective_function(
+        alpha1=2.0,
+        alpha2=6.0,
+        training_data=training_data,
+        SNR_thresh=3.0,
+        SNR2_thresh=3.0,
+        phase="two",
+        data=training_data["data_list"],
+        errors=[np.ones(len(x_values)) * err for err in training_data["error"]],
+        means=training_data["means"],
+        vel=x_values,
+        FWHMs=training_data["fwhms"],
+        amps=training_data["amplitudes"],
+        use_ncpus=1,
+    )
+    #  cost = -log(accuracy), zero when all three components are recovered and nothing else is guessed
+    assert cost == pytest.approx(0.0)
 
 
 def test_training_stage_uses_use_ncpus(monkeypatch, tmp_path):
