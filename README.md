@@ -12,7 +12,7 @@
 
 [Lindner et al. 2015](https://ui.adsabs.harvard.edu/abs/2015AJ....149..138L/abstract)
 
-For tips on how to get started with ``GaussPy+`` see the section [Getting started](#gettingstarted) further below and check the [Frequently asked questions](docs/FAQ.md).
+For tips on how to get started with ``GaussPy+`` see the section [Getting started](#gettingstarted) further below and check the [Frequently asked questions](docs/FAQ.md). To understand what each phase does and why, read the [Catch-up guide](docs/CATCH_UP_GUIDE.md).
 
 ### Version
 
