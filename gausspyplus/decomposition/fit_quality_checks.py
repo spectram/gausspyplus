@@ -171,7 +171,8 @@ def _check_for_blended_components(
     amps: np.ndarray,
     fwhms: np.ndarray,
     means: np.ndarray,
-    # TODO: Where does this magic factor come from?
+    # f_sep = 1 / sqrt(2 * ln(2)) = 2 * std / FWHM (Riener+ 2019, Sect. 3.2.2.3). Two identical Gaussians that are more
+    # than 2 * std apart have a local minimum between their peaks; closer together they merge into a single peak.
     separation_factor: float = 0.8493218002991817,
 ):
     """Return indices of blended Gaussian fit component pairs."""

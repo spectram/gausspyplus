@@ -3,6 +3,8 @@ A training set composed of 250 to 500 representative spectra of the data set sho
 
 By default, the limiting value rchi2 parameter for the training set has a very low value (``rchi2_limit = 1.5``). This might lead to a bias, where only simple spectra that contain few non-blended features are included in the training set. This should not be too big of a problem, as the training step is mostly needed to find out how to best smooth the noise wiggles of the spectra for initial guesses for the fitting. However, if this should become a problem, we recommend to set the ``rchi2_limit`` parameter to higher values, to also include more complex spectra.
 
+There is no lower limit, so spectra that are overfit (reduced chi-square well below 1) are also accepted. The value of 1.5 is the default of the code and is not discussed in [Riener et al. 2019](https://arxiv.org/abs/1906.10506); whether a different value or an additional lower limit would give better training sets is an open question. We recommend to plot the training set and check for overfit spectra.
+
 #### How do I know if my alpha values are good enough for the decomposition?
 The best way to judge whether the alpha values determined from the training step make sense, is to verify their performance visually on representative spectra with the help of the notebook [Tutorial_decompose_single_spectrum.ipynb](../tutorials/Tutorial_decompose_single_spectrum.ipynb).
 
@@ -120,6 +122,13 @@ This strongly depends on the data set in question, but the following checks can 
 - Does the decomposition show many small fit components that do not really improve the decomposition? If yes, increasing the ``snr`` and ``significance`` parameters to higher values might be beneficial. Also setting the ``max_ncomps`` parameter could fix this issue, but users should be careful in only using this parameter if a clear upper limit for the number of components can be established.
 - Do single components with large FWHM values get fit over multiple separate peaks? If yes, check if ``refit_broad`` and ``flag_broad`` is set to ``True`` and try decreasing the ``significance`` and/or ``snr`` parameters. This problem can also be indicative of non-ideal ``alpha1`` and ``alpha2`` parameters or wrongly estimated rms-noise values.
 
+#### When are two fit components counted as blended?
+If their mean positions are closer than ``separation_factor`` times the FWHM of the narrower component. The default, 1 / sqrt(2 ln 2) = 0.8493218, corresponds to two standard deviations: two identical Gaussian components that are further apart than this show a local minimum between their peaks, whereas closer components merge into a single peak (Sect. 3.2.2.3 in [Riener et al. 2019](https://arxiv.org/abs/1906.10506)).
+
+#### How are the errors of the fit parameters determined, and why are some of them zero?
+The errors are the standard errors that ``lmfit`` derives from the covariance matrix of the least-squares fit. An error of zero means that ``lmfit`` could not estimate it, not that the parameter is known exactly, so exclude these values before using the errors as weights.
+Also be careful with parameters that ended up at one of their fitting limits (e.g. the maximum amplitude set by ``max_amp_factor``), as their errors can be far too small. ``GaussPy+`` does not estimate errors by bootstrapping.
+
 #### Can I use the decomposition results from one data set (e.g. absorption spectra of a region) as input for the decomposition of another data set (e.g. emission spectra of the same region)?
 This is not possible in the current version of ``GaussPy+``.
 
@@ -131,6 +140,9 @@ There are multiple reasons that can prevent spatial consistency of the fit resul
 ``GaussPy+`` will *try* to refit spectra based on neighbors but it will *not* enforce this step at the cost of other quality metrics.
 The chosen flagging and refitting criteria for the decomposition might thus prevent the refitting of spectra with fit solutions that show better spatial consistency.
 By default, the FWHM values of the fit solutions are never enforced to be within limits established by neighboring fit solutions. To enforce these FWHM constraints, set ``constrain_fwhm = True``, but note that this can lead to artifacts in the fitting (see next question).
+
+#### How are the fit solutions of neighboring spectra combined in the spatially coherent refitting?
+If the fit solutions of individual neighbors do not lead to an improved fit, their components are grouped, first by mean position and then by mean position and FWHM. The mean values of each group with at least two members are used as initial guesses (Sect. 3.3.1 in [Riener et al. 2019](https://arxiv.org/abs/1906.10506)). A single very broad or narrow neighboring component can therefore shift the initial guesses. Using the median instead has not been tested.
 
 #### Is it possible to more strongly enforce fitting constraints?
 By default, FWHM values are not forcefully constrained in the spatially coherent refitting stages, as tests showed that this can lead to artifacts (e.g. FWHM values of fit components ending up at the exact enforced limits). Users can nonetheless choose to enforce the FWHM values of fit components based on neighbouring fit solutions by setting ``constrain_fwhm = True``, but are strongly advised to check that this does not negatively impact the decomposition (by e.g. checking whether the histogram or distribution of all fitted FWHM values shows artifacts).

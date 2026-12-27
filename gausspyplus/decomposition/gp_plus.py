@@ -54,23 +54,7 @@ def _perform_least_squares_fit(
         result = lmfit_minimize(objective_leastsq, lmfit_params, method="leastsq")
         params_fit = vals_vec_from_lmfit(lmfit_params=result.params)
         params_errs = errs_vec_from_lmfit(lmfit_params=result.params)
-        # TODO: implement bootstrapping method to estimate error in case
-        #  error is None (when parameters are close to given bounds)
-        # if (len(params_errs) != 0) and (sum(params_errs) == 0):
-        #     print('okay')
-        #     mini = lmfit.Minimizer(objective_leastsq, lmfit_params)
-        #     for p in result.params:
-        #         result.params[p].stderr = abs(result.params[p].value * 0.1)
-        #     print('params_errs_old', params_errs)
-        #     ci = lmfit.conf_interval(mini, result)
-        #     print('Step 2')
-        #     params_errs = []
-        #     for p in ci:
-        #         min_val, val, max_val = ci[p][2][1], ci[p][3][1], ci[p][4][1]
-        #         std = max(abs(min_val - val), (abs(max_val - val)))
-        #         params_errs.append(std)
-        #     print('params_errs', params_errs)
-
+        # Uncertainties that LMFIT could not estimate are 0 here; see errs_vec_from_lmfit.
         ncomps_fit = number_of_gaussian_components(params=params_fit)
 
         return params_fit, params_errs, ncomps_fit

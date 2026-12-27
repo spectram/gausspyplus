@@ -50,7 +50,6 @@ class GaussPyTrainingSet(SettingsDefault, SettingsTraining, BaseChecks):
         self.dirpath_gpy = None
         self.filename_out = None
 
-        # TODO: also define lower limit for rchi2 to prevent overfitting?
         self.save_all = False
 
         # TODO: Can the amp_threshold attribute be replaced or covered by another attribute?
@@ -255,7 +254,10 @@ class GaussPyTrainingSet(SettingsDefault, SettingsTraining, BaseChecks):
                 mask=mask_signal,
             )
         )
-        # TODO: change the rchi2_limit value??
+        # The default rchi2_limit (1.5) is a setting of the code; Riener+ 2019 (Sect. 3.1.4) does not list a reduced
+        # chi-square limit among the training set criteria, so the origin of the value is open. There is no lower limit:
+        # overfitted spectra (rchi2 well below 1) are accepted. Whether to add one is open as well; the number of
+        # degrees of freedom of a multi-Gaussian model is itself not well defined (Riener+ 2019, Sect. 3.2.1.5).
         # TODO: if self.use_all is True then fit_values needs to be None instead of []
         if self.use_all or (
             fit_values and rchi2 < self.rchi2_limit and max(amplitude_values) > self.threshold_amplitude

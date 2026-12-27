@@ -206,14 +206,17 @@ def determine_average_values(
     """
     for key in fit_components.copy().keys():
         amps = np.array(fit_components[key]["amps"])
-        #  TODO: also exclude all groups with two points?
+        #  Single points are treated as outliers; groups need at least two points (Riener+ 2019, Sect. 3.3.1)
         if len(amps) == 1:
             fit_components.pop(key)
             continue
         means = np.array(fit_components[key]["means"])
         fwhms = np.array(fit_components[key]["fwhms"])
 
-        # TODO: take the median instead of the mean??
+        # The mean follows Riener+ 2019 (Sect. 3.3.1), which notes that FWHM outliers can distort the initial values when
+        # grouping by mean position only; the second grouping, which also splits by FWHM, is meant to handle those. The
+        # median would be less sensitive to outliers (but is identical for groups of two). Whether it improves the
+        # refits is open: it would also move the fitting bounds below and has not been tested.
         amp_ini = np.mean(amps)
         mean_ini = np.mean(means)
         fwhm_ini = np.mean(fwhms)
