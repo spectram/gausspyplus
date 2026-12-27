@@ -546,38 +546,43 @@ class SettingsSpatialFitting:
             "simple": True,
         },
     )
-    flag_blended: bool = field(
-        default=True,
+    flag_blended: Optional[bool] = field(
+        default=None,
         metadata={
-            "description": "Flag spectra with blended fit components. [bool]",
+            "description": "Flag spectra with blended fit components. "
+            "Defaults to 'refit_blended' if not specified. [bool]",
             "simple": False,
         },
     )
-    flag_neg_res_peak: bool = field(
-        default=True,
+    flag_neg_res_peak: Optional[bool] = field(
+        default=None,
         metadata={
-            "description": "Flag spectra with negative residual features. [bool]",
+            "description": "Flag spectra with negative residual features. "
+            "Defaults to 'refit_neg_res_peak' if not specified. [bool]",
             "simple": False,
         },
     )
-    flag_rchi2: bool = field(
-        default=False,
+    flag_rchi2: Optional[bool] = field(
+        default=None,
         metadata={
-            "description": "Flag spectra with high reduced chi-square values. [bool]",
+            "description": "Flag spectra with high reduced chi-square values. "
+            "Defaults to 'refit_rchi2' if not specified. [bool]",
             "simple": False,
         },
     )
-    flag_residual: bool = field(
-        default=True,
+    flag_residual: Optional[bool] = field(
+        default=None,
         metadata={
-            "description": "Flag spectra with non-Gaussian distributed residuals. [bool]",
+            "description": "Flag spectra with non-Gaussian distributed residuals. "
+            "Defaults to 'refit_residual' if not specified. [bool]",
             "simple": False,
         },
     )
-    flag_broad: bool = field(
-        default=True,
+    flag_broad: Optional[bool] = field(
+        default=None,
         metadata={
-            "description": "Flag spectra with broad fit components. [bool]",
+            "description": "Flag spectra with broad fit components. "
+            "Defaults to 'refit_broad' if not specified. [bool]",
             "simple": False,
         },
     )
