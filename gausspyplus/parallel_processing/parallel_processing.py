@@ -5,7 +5,8 @@ import pickle
 import signal
 import sys
 import numpy as np
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, as_completed, wait
+from concurrent.futures.process import BrokenProcessPool
 from tqdm import tqdm
 
 from gausspyplus.decomposition.gp import GaussianDecomposer
@@ -23,6 +24,10 @@ from gausspyplus.processing.finalize import Finalize
 #  MacOS systems. Here we change it back to 'fork' for compatibility reasons.
 if sys.version_info[:2] >= (3, 8):
     multiprocessing.set_start_method("fork", force=True)
+
+#  Tasks handed to the process pool but not yet finished, per worker process. On Python 3.10 the pool can deadlock if
+#  many tasks are submitted at once (https://github.com/python/cpython/issues/105829).
+MAX_PENDING_PER_JOB = 4
 
 
 def init_worker_ts():
@@ -107,6 +112,29 @@ def make_table(i):
     return Finalize.get_table_rows(self=mp_params[0], idx=mp_data[i], j=i)
 
 
+def _submit_limited(pool, function, array, use_kwargs, max_pending, progress_bar):
+    """Submit a task for every element of array, with at most max_pending unfinished tasks at any time.
+
+    Returns the futures in the order of array.
+    """
+    futures, pending = [], set()
+    for a in array:
+        if len(pending) >= max_pending:
+            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+            progress_bar.update(len(done))
+        try:
+            future = pool.submit(function, **a) if use_kwargs else pool.submit(function, a)
+        except BrokenProcessPool as error:
+            #  a worker process died: report this for every remaining element, as for the tasks already submitted
+            future = Future()
+            future.set_exception(error)
+        futures.append(future)
+        pending.add(future)
+    for _ in as_completed(pending):
+        progress_bar.update(1)
+    return futures
+
+
 def parallel_process(array, function, n_jobs=16, use_kwargs=False, front_num=3):
     """A parallel version of the map function with a progress bar.
 
@@ -131,20 +159,10 @@ def parallel_process(array, function, n_jobs=16, use_kwargs=False, front_num=3):
         return front + [function(**a) if use_kwargs else function(a) for a in tqdm(array[front_num:])]
     # Assemble the workers
     with ProcessPoolExecutor(max_workers=n_jobs) as pool:
-        # Pass the elements of array into function
-        if use_kwargs:
-            futures = [pool.submit(function, **a) for a in array[front_num:]]
-        else:
-            futures = [pool.submit(function, a) for a in array[front_num:]]
-        kwargs = {
-            "total": len(futures),
-            "unit": "it",
-            "unit_scale": True,
-            "leave": True,
-        }
-        # Print out the progress as tasks complete
-        for _ in tqdm(as_completed(futures), **kwargs):
-            pass
+        # Pass the elements of array into function and print out the progress as tasks complete
+        items = array[front_num:]
+        with tqdm(total=len(items), unit="it", unit_scale=True, leave=True) as progress_bar:
+            futures = _submit_limited(pool, function, items, use_kwargs, MAX_PENDING_PER_JOB * n_jobs, progress_bar)
     out = []
     # Get the results from the futures.
     for i, future in tqdm(enumerate(futures)):
